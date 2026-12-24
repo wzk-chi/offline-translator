@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  # Manual runs build a debug APK for arm64 only; debug APKs are signed with the
+  # debug keystore and install without a separate signing step.
+  workflow_dispatch:
 
 jobs:
   build:
@@ -18,8 +21,10 @@ jobs:
         include:
           - abi: arm64-v8a
             label: arm64
+            task: ${{ github.event_name == 'workflow_dispatch' && 'assembleDebug' || 'assembleRelease' }}
           - abi: armeabi-v7a
             label: armv7
+            task: assembleRelease
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -49,15 +54,16 @@ jobs:
         fi
 
     - name: Build ${{ matrix.label }}
+      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       run: |
         docker run --rm \
           -v ${{ github.workspace }}:/build/build/dev.davidv.translator/ \
           --user $(id -u):$(id -g) \
           ${{ steps.img.outputs.tag }} \
-          ./gradlew assembleRelease -PtargetAbi=${{ matrix.abi }}
+          ./gradlew ${{ matrix.task }} -PtargetAbi=${{ matrix.abi }}
 
     - name: Upload APK artifacts
-      uses: actions/upload-artifact@v4
+      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'      uses: actions/upload-artifact@v4
       with:
         name: apk-${{ matrix.label }}
         path: app/build/outputs/apk/**/*.apk
