@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 
 class TranslatorApplication : Application() {
   lateinit var settingsManager: SettingsManager
+  val translationHistoryStore by lazy { TranslationHistoryStore(this) }
   lateinit var languageMetadataManager: LanguageMetadataManager
   lateinit var filePathManager: FilePathManager
   lateinit var catalogRepository: CatalogRepository

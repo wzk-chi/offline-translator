@@ -23,9 +23,12 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,6 +100,9 @@ fun TranslationField(
   onSpeak: () -> Unit = {},
   onSpeechPlaybackSpeedChange: (Float) -> Unit = {},
   onVoiceSelected: (String, String) -> Unit = { _, _ -> },
+  extraTools: (@Composable RowScope.() -> Unit)? = null,
+  footer: (@Composable () -> Unit)? = null,
+  onTapToEdit: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
 
@@ -109,10 +115,12 @@ fun TranslationField(
   val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f).toArgb()
   val fontSize = textStyle.fontSize.value
   val translationOutputDescription = stringResource(R.string.a11y_translation_output)
+  val tapToEdit = onTapToEdit.takeIf { tapMode == OutputTapMode.None }
 
   TranslationCard(
     label = label,
     labelContent = header,
+    footer = footer,
     modifier =
       modifier
         .semantics {
@@ -195,54 +203,75 @@ fun TranslationField(
           },
         )
       }
+      extraTools?.invoke(this)
     },
     body = {
-      Column(
+      Box(
         modifier =
-          Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+          if (tapToEdit == null) {
+            Modifier.fillMaxSize()
+          } else {
+            Modifier.fillMaxSize()
+              .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+              .clickable(onClickLabel = stringResource(R.string.home_edit_text), onClick = tapToEdit)
+              .padding(8.dp)
+          },
       ) {
-        AndroidView(
-          modifier = Modifier.fillMaxWidth(),
-          factory = { context ->
-            DottedUnderlineTextView(context).apply {
-              this.tag = "output_textview_tag"
-              this.contentDescription = context.getString(R.string.a11y_output_textview)
-              this.text = text?.translated ?: ""
-              this.textSize = fontSize
-              this.setTextColor(textColor)
-              this.setTextIsSelectable(true)
-              this.customSelectionActionModeCallback = actionModeCallback
-              this.customInsertionActionModeCallback = actionModeCallback
-              this.underlineRanges = underlineRanges
-              this.wordHighlightColor = highlightColor
-              this.highlightRange = highlightRange
-              this.wordTapListener = onWordTap
-              this.wordTapMode = tapMode != OutputTapMode.None
-              actionModeCallback.setTextView(this)
-            }
-          },
-          update = { textView ->
-            textView.text = text?.translated ?: ""
-            textView.textSize = fontSize
-            textView.wordTapListener = onWordTap
-            // Toggle selection off/on before re-applying the selection callback,
-            // since leaving the mode re-enables selection.
-            textView.wordTapMode = tapMode != OutputTapMode.None
-            textView.customSelectionActionModeCallback = actionModeCallback
-            textView.underlineRanges = underlineRanges
-            textView.wordHighlightColor = highlightColor
-            textView.highlightRange = highlightRange
-            actionModeCallback.setTextView(textView)
-          },
-        )
+        Column(
+          modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(end = if (tapToEdit != null) 20.dp else 0.dp),
+        ) {
+          AndroidView(
+            modifier = Modifier.fillMaxWidth(),
+            factory = { context ->
+              DottedUnderlineTextView(context).apply {
+                this.tag = "output_textview_tag"
+                this.contentDescription = context.getString(R.string.a11y_output_textview)
+                this.text = text?.translated ?: ""
+                this.textSize = fontSize
+                this.setTextColor(textColor)
+                this.setTextIsSelectable(true)
+                this.customSelectionActionModeCallback = actionModeCallback
+                this.customInsertionActionModeCallback = actionModeCallback
+                this.underlineRanges = underlineRanges
+                this.wordHighlightColor = highlightColor
+                this.highlightRange = highlightRange
+                this.wordTapListener = onWordTap
+                this.editTapListener = tapToEdit
+                this.wordTapMode = tapMode != OutputTapMode.None
+                actionModeCallback.setTextView(this)
+              }
+            },
+            update = { textView ->
+              textView.text = text?.translated ?: ""
+              textView.textSize = fontSize
+              textView.wordTapListener = onWordTap
+              textView.editTapListener = tapToEdit
+              // Toggle selection off/on before re-applying the selection callback,
+              // since leaving the mode re-enables selection.
+              textView.wordTapMode = tapMode != OutputTapMode.None
+              textView.customSelectionActionModeCallback = actionModeCallback
+              textView.underlineRanges = underlineRanges
+              textView.wordHighlightColor = highlightColor
+              textView.highlightRange = highlightRange
+              actionModeCallback.setTextView(textView)
+            },
+          )
 
-        if (text?.transliterated != null) {
-          TransliterationText(
-            text = text.transliterated,
-            mainStyle = textStyle,
-            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+          if (text?.transliterated != null) {
+            TransliterationText(
+              text = text.transliterated,
+              mainStyle = textStyle,
+              modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+            )
+          }
+        }
+        if (tapToEdit != null) {
+          Icon(
+            painterResource(R.drawable.edit_text),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.TopEnd).size(16.dp),
           )
         }
       }

@@ -18,6 +18,7 @@
 package dev.davidv.translator.ui.components
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -179,6 +180,18 @@ fun rememberSpeechInput(
   from: Language,
   onMessage: (TranslatorMessage) -> Unit,
 ): (() -> Unit)? {
+  val recognize =
+    rememberSpeechRecognition { spoken ->
+      if (!spoken.isNullOrBlank()) {
+        val appended = if (input.isBlank()) spoken else "${input.trimEnd()} $spoken"
+        onMessage(TranslatorMessage.TextInput(appended))
+      }
+    }
+  return recognize?.let { launch -> { launch(from.code) } }
+}
+
+@Composable
+internal fun rememberSpeechRecognition(onResult: (String?) -> Unit): ((String) -> Unit)? {
   val context = LocalContext.current
   val isAvailable =
     remember {
@@ -190,26 +203,26 @@ fun rememberSpeechInput(
 
   val launcher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      if (result.resultCode != Activity.RESULT_OK) {
-        return@rememberLauncherForActivityResult
-      }
       val spoken =
-        result.data
-          ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-          ?.firstOrNull()
-      if (!spoken.isNullOrBlank()) {
-        val appended = if (input.isBlank()) spoken else "${input.trimEnd()} $spoken"
-        onMessage(TranslatorMessage.TextInput(appended))
-      }
+        if (result.resultCode == Activity.RESULT_OK) {
+          result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        } else {
+          null
+        }
+      onResult(spoken)
     }
 
-  return {
+  return { languageCode ->
     val intent =
       Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, from.code)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
       }
-    launcher.launch(intent)
+    try {
+      launcher.launch(intent)
+    } catch (_: ActivityNotFoundException) {
+      onResult(null)
+    }
   }
 }
 

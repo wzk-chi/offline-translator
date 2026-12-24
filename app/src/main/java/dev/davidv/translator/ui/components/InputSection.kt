@@ -17,13 +17,17 @@
 
 package dev.davidv.translator.ui.components
 
+import android.widget.Toast
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -74,6 +78,10 @@ fun InputSection(
   isAutoSource: Boolean,
   detectedSection: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
+  header: (@Composable () -> Unit)? = null,
+  extraTools: (@Composable RowScope.() -> Unit)? = null,
+  footer: (@Composable () -> Unit)? = null,
+  onDraftChange: ((String, Boolean) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val inputTextStyle =
@@ -94,6 +102,7 @@ fun InputSection(
 
   TranslationCard(
     label = from.localizedName(),
+    labelContent = header,
     modifier = modifier,
     tools = {
       if (canSpeakInput) {
@@ -118,6 +127,13 @@ fun InputSection(
             } else {
               stringResource(R.string.a11y_speak_input)
             },
+        )
+      } else if (onDraftChange != null && input.isNotBlank()) {
+        ToolIconButton(
+          iconRes = R.drawable.volume_up,
+          contentDescription = stringResource(R.string.a11y_speak_input),
+          available = false,
+          onClick = { Toast.makeText(context, R.string.feature_unavailable_tts, Toast.LENGTH_SHORT).show() },
         )
       }
       if (canInputDict) {
@@ -159,9 +175,10 @@ fun InputSection(
           isAutoSource = isAutoSource,
         )
       }
+      extraTools?.invoke(this)
     },
     footer =
-      if (sourcePlacement == InputSourcePlacement.Footer) {
+      footer ?: if (sourcePlacement == InputSourcePlacement.Footer) {
         {
           InputSourceRow(
             input = input,
@@ -183,6 +200,13 @@ fun InputSection(
             Modifier
               .fillMaxWidth()
               .weight(1f, fill = true)
+              .then(
+                if (onDraftChange != null) {
+                  Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(8.dp)
+                } else {
+                  Modifier
+                },
+              )
               .verticalScroll(rememberScrollState())
               .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -209,6 +233,7 @@ fun InputSection(
             modifier = Modifier.fillMaxWidth(),
             textStyle = inputTextStyle,
             focusController = focusController,
+            onDraftChange = onDraftChange,
           )
 
           if (showTransliteration && inputTransliteration != null) {

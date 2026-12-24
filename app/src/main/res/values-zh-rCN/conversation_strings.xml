@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_translation">翻译</string>
+    <string name="home_history">历史记录</string>
+    <string name="home_switch_page">切换页面</string>
+    <string name="home_settings">设置</string>
+    <string name="home_original">原文 · %1$s</string>
+    <string name="home_translated">译文 · %1$s</string>
+    <string name="home_flip_card">翻转译文卡片</string>
+    <string name="home_reset_card">恢复卡片朝向</string>
+    <string name="home_edit_text">输入文本</string>
+    <string name="home_reverse_unavailable">请选择已下载的源语言，以使用反向翻译。</string>
+    <string name="home_voice_in_language">语音输入 · %1$s</string>
+    <string name="home_replace_draft">替换草稿？</string>
+    <string name="home_replace_draft_description">语音输入会替换尚未翻译的草稿。</string>
+    <string name="home_replace_draft_confirm">继续</string>
+    <string name="home_history_pair">%1$s → %2$s</string>
+    <string name="home_history_favorites">只看收藏</string>
+    <string name="home_history_empty">译文会自动显示在这里</string>
+    <string name="home_history_no_favorites">还没有收藏</string>
+    <string name="home_copy_original">复制原文</string>
+    <string name="home_copied">已复制</string>
+</resources>

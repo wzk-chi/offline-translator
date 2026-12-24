@@ -41,7 +41,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class SpeechTarget { INPUT, OUTPUT }
+sealed interface SpeechTarget {
+  data object INPUT : SpeechTarget
+
+  data object OUTPUT : SpeechTarget
+
+  data class History(val recordId: String, val translation: Boolean) : SpeechTarget
+}
 
 sealed interface SpeechState {
   val target: SpeechTarget?

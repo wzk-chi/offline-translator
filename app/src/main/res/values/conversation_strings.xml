@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_translation">Translate</string>
+    <string name="home_history">History</string>
+    <string name="home_switch_page">Switch page</string>
+    <string name="home_settings">Settings</string>
+    <string name="home_original">Original · %1$s</string>
+    <string name="home_translated">Translation · %1$s</string>
+    <string name="home_flip_card">Rotate translation card</string>
+    <string name="home_reset_card">Restore card orientation</string>
+    <string name="home_edit_text">Enter text</string>
+    <string name="home_reverse_unavailable">Select an installed source language to translate in this direction.</string>
+    <string name="home_voice_in_language">Voice input · %1$s</string>
+    <string name="home_replace_draft">Replace draft?</string>
+    <string name="home_replace_draft_description">Voice input will replace this untranslated draft.</string>
+    <string name="home_replace_draft_confirm">Continue</string>
+    <string name="home_history_pair">%1$s → %2$s</string>
+    <string name="home_history_favorites">Favorites only</string>
+    <string name="home_history_empty">Translations appear here automatically</string>
+    <string name="home_history_no_favorites">No favorites yet</string>
+    <string name="home_copy_original">Copy original</string>
+    <string name="home_copied">Copied</string>
+</resources>

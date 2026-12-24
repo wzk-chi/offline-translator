@@ -45,7 +45,7 @@ import dev.davidv.translator.displayNameForUri
 import dev.davidv.translator.isImageUri
 import dev.davidv.translator.sizeBytesForUri
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -114,7 +114,8 @@ fun rememberImageSourceActions(
   onMessage: (TranslatorMessage) -> Unit,
   from: dev.davidv.translator.Language,
   to: dev.davidv.translator.Language,
-  pendingSharedImage: SharedFlow<Uri>? = null,
+  pendingSharedImage: Flow<Uri>? = null,
+  onSharedImage: () -> Unit = {},
 ): ImageSourceActions {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -230,6 +231,7 @@ fun rememberImageSourceActions(
   if (pendingSharedImage != null) {
     LaunchedEffect(pendingSharedImage) {
       pendingSharedImage.collect { uri ->
+        onSharedImage()
         val cropOutputUri = createTemporaryImageUri(context, "cropped_image")
         pendingImport.value = PendingImageImport(sourceUri = null, cropOutputUri = cropOutputUri)
         Log.d("SharedImage", "Launching crop for shared URI: $uri")

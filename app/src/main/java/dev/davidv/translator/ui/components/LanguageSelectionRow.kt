@@ -60,6 +60,7 @@ fun LanguageSelectionRow(
   isAutoSource: Boolean = false,
   detectedInstalled: Language? = null,
   showAutoOption: Boolean = false,
+  bottomBar: Boolean = false,
 ) {
   val dimens = AppLayout.dimens
   val titleStyle =
@@ -83,12 +84,12 @@ fun LanguageSelectionRow(
       onLanguageSelected = { language ->
         onMessage(TranslatorMessage.FromLang(language))
       },
-      modifier = Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
+      modifier = if (bottomBar) Modifier.weight(1f) else Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
       isAutoSource = isAutoSource,
       detectedInstalled = detectedInstalled,
       showAutoOption = showAutoOption,
       onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
-      centered = false,
+      centered = bottomBar,
       textStyle = titleStyle,
     )
     LanguageSwapButton(
@@ -103,12 +104,12 @@ fun LanguageSelectionRow(
       onLanguageSelected = { language ->
         onMessage(TranslatorMessage.ToLang(language))
       },
-      modifier = Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
-      centered = false,
+      modifier = if (bottomBar) Modifier.weight(1f) else Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
+      centered = bottomBar,
       textStyle = titleStyle,
     )
 
-    Spacer(modifier = Modifier.weight(1f))
+    if (!bottomBar) Spacer(modifier = Modifier.weight(1f))
 
     if (onSettings != null) {
       IconButton(onClick = onSettings, modifier = Modifier.size(dimens.languageRowButtonSize)) {
@@ -117,7 +118,7 @@ fun LanguageSelectionRow(
           contentDescription = drawable.first,
         )
       }
-    } else {
+    } else if (!bottomBar) {
       Spacer(modifier = Modifier.size(48.dp))
     }
   }

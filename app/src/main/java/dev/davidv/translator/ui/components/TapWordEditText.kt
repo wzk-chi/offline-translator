@@ -22,6 +22,10 @@ import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 
@@ -38,6 +42,51 @@ class TapWordEditText
     attrs: AttributeSet? = null,
   ) : EditText(context, attrs) {
     var wordTapListener: ((Int) -> Unit)? = null
+    var draftListener: ((String, Boolean) -> Unit)? = null
+    private var batchingImeEdit = false
+    private var updatingFromSession = false
+
+    fun sendDraft() {
+      if (batchingImeEdit || updatingFromSession) return
+      val current = editableText ?: return
+      draftListener?.invoke(current.toString(), BaseInputConnection.getComposingSpanStart(current) >= 0)
+    }
+
+    fun setSessionText(value: String) {
+      updatingFromSession = true
+      try {
+        setText(value)
+      } finally {
+        updatingFromSession = false
+      }
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+      val original = super.onCreateInputConnection(outAttrs) ?: return null
+      if (draftListener == null) return original
+      return object : InputConnectionWrapper(original, false) {
+        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
+          reportAfterImeEdit { super.setComposingText(text, newCursorPosition) }
+
+        override fun setComposingRegion(start: Int, end: Int): Boolean =
+          reportAfterImeEdit { super.setComposingRegion(start, end) }
+
+        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+          reportAfterImeEdit { super.commitText(text, newCursorPosition) }
+
+        override fun finishComposingText(): Boolean = reportAfterImeEdit { super.finishComposingText() }
+      }
+    }
+
+    private inline fun reportAfterImeEdit(action: () -> Boolean): Boolean {
+      batchingImeEdit = true
+      try {
+        return action()
+      } finally {
+        batchingImeEdit = false
+        sendDraft()
+      }
+    }
 
     /**
      * Reports the caret line's bounds, in this view's own coordinates, whenever the

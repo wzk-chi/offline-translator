@@ -27,6 +27,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +91,7 @@ import dev.davidv.translator.encodeVoiceOverride
 import dev.davidv.translator.parseVoiceOverride
 import dev.davidv.translator.ui.DocumentTranslationUiState
 import dev.davidv.translator.ui.MainInput
+import dev.davidv.translator.ui.ConversationSide
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TranslatorViewModel
 import dev.davidv.translator.ui.UiEvent
@@ -385,6 +388,17 @@ fun TranslatorApp(
   val input by translation.input.collectAsState()
   val inputTransliterated by translation.inputTransliterated.collectAsState()
   val output by translation.output.collectAsState()
+  val conversationSide by translation.activeInputSide.collectAsState()
+  val upperDraft by translation.upperText.collectAsState()
+  val lowerDraft by translation.lowerText.collectAsState()
+  var showHistory by rememberSaveable { mutableStateOf(false) }
+  val changeHistory: (Boolean) -> Unit = { show ->
+    if (show) translation.enterHistory()
+    showHistory = show
+  }
+  LaunchedEffect(input) {
+    if (input !is MainInput.Text) showHistory = false
+  }
   val selection by translation.selection.collectAsState()
   val detectedRegions by translation.detectedRegions.collectAsState()
   val ocrReadingOrder by translation.ocrReadingOrder.collectAsState()
@@ -634,22 +648,35 @@ fun TranslatorApp(
             startDestination = startDestination,
           ) {
             composable("no_languages") {
-              NoLanguagesScreen(
-                settingsManager = viewModel.settingsManager,
-                onDone = {
-                  if (selection is MainSelection.Ready) {
-                    navController.navigate("main") {
-                      popUpTo("no_languages") { inclusive = true }
+              val noLanguages: @Composable () -> Unit = {
+                NoLanguagesScreen(
+                  settingsManager = viewModel.settingsManager,
+                  onDone = {
+                    if (selection is MainSelection.Ready) {
+                      navController.navigate("main") {
+                        popUpTo("no_languages") { inclusive = true }
+                      }
                     }
+                  },
+                  onSettings = { navController.navigate("settings") },
+                  languageStateManager = viewModel.languageStateManager,
+                  languageMetadataManager = viewModel.languageMetadataManager,
+                  downloadManager = downloadManager,
+                )
+              }
+              if (viewModel.hasConversationHome) {
+                BackHandler(enabled = showHistory) { changeHistory(false) }
+                Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp)) {
+                  ConversationTopBar(showHistory, changeHistory, onSettings = { navController.navigate("settings") })
+                  if (showHistory) {
+                    ConversationHistory(viewModel, Modifier.weight(1f))
+                  } else {
+                    Box(modifier = Modifier.weight(1f)) { noLanguages() }
                   }
-                },
-                onSettings = {
-                  navController.navigate("settings")
-                },
-                languageStateManager = viewModel.languageStateManager,
-                languageMetadataManager = viewModel.languageMetadataManager,
-                downloadManager = downloadManager,
-              )
+                }
+              } else {
+                noLanguages()
+              }
             }
 
             composable("main") {
@@ -662,8 +689,11 @@ fun TranslatorApp(
                     }
                   }
                 is MainSelection.Ready -> {
-                  val currentFrom = mainSelection.source
-                  val currentTo = mainSelection.target
+                  val conversationEnabled = viewModel.hasConversationHome && currentLaunchMode == LaunchMode.Normal
+                  val upperInput = conversationEnabled && conversationSide == ConversationSide.UPPER
+                  val currentFrom = if (upperInput) mainSelection.target else mainSelection.source
+                  val currentTo = if (upperInput) mainSelection.source else mainSelection.target
+                  val canSwap = viewModel.languageStateManager.canSwapLanguages(mainSelection.source, mainSelection.target)
                   val availableSourceTtsVoices = ttsVoicesByLanguage[currentFrom.code].orEmpty()
                   val selectedSourceTtsVoiceName =
                     parseVoiceOverride(settings.ttsVoiceOverrides[currentFrom.code])
@@ -682,7 +712,7 @@ fun TranslatorApp(
                   MainScreen(
                     onSettings = { navController.navigate("settings") },
                     onLiveCamera = { navController.navigate("live_camera") },
-                    input = input.text,
+                    input = if (upperInput) upperDraft else input.text,
                     inputTransliteration = inputTransliterated,
                     output = output,
                     from = currentFrom,
@@ -699,7 +729,7 @@ fun TranslatorApp(
                     speech = speech,
                     onMessage = viewModel::handleMessage,
                     onSteerPreview = translation::steerPreview,
-                    canSwapLanguages = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                    canSwapLanguages = canSwap,
                     onStopAudio = viewModel.speech::stop,
                     languageState = languageState,
                     languageMetadata = languageMetadata,
@@ -769,6 +799,20 @@ fun TranslatorApp(
                     launchMode = currentLaunchMode,
                     pendingSharedImage = viewModel.pendingSharedImage,
                     isAutoSource = isAutoSource,
+                    home =
+                      if (conversationEnabled) {
+                        ConversationHome(
+                          viewModel = viewModel,
+                          selection = mainSelection,
+                          side = conversationSide,
+                          lowerText = lowerDraft,
+                          showingHistory = showHistory,
+                          canReverse = canSwap && (!isAutoSource || currentDetectedLanguage?.code == mainSelection.source.code),
+                          onHistoryChange = changeHistory,
+                        )
+                      } else {
+                        null
+                      },
                   )
                 }
               }

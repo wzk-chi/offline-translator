@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,10 +53,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -86,6 +92,7 @@ import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.DictionaryState
+import dev.davidv.translator.ui.ConversationSide
 import dev.davidv.translator.ui.SpeechState
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.components.ActionPillButton
@@ -98,6 +105,7 @@ import dev.davidv.translator.ui.components.DictionaryBottomSheet
 import dev.davidv.translator.ui.components.ImageDisplaySection
 import dev.davidv.translator.ui.components.ImageWordSelection
 import dev.davidv.translator.ui.components.InputSection
+import dev.davidv.translator.ui.components.InputSourceMenu
 import dev.davidv.translator.ui.components.JapaneseOcrModeToggle
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.LanguageSelectionRow
@@ -106,6 +114,7 @@ import dev.davidv.translator.ui.components.ShareImage
 import dev.davidv.translator.ui.components.SplitHandle
 import dev.davidv.translator.ui.components.StyledTextFieldFocusController
 import dev.davidv.translator.ui.components.TargetTabsHeader
+import dev.davidv.translator.ui.components.ToolIconButton
 import dev.davidv.translator.ui.components.TranslationField
 import dev.davidv.translator.ui.components.ZoomableImageViewer
 import dev.davidv.translator.ui.components.rememberImageSourceActions
@@ -114,7 +123,7 @@ import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.TranslatorTheme
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
 
 @Composable
@@ -164,13 +173,14 @@ fun MainScreen(
   onSpeakInput: (String, Language) -> Unit = { _, _ -> },
   onSpeakOutput: (String, Language) -> Unit = { _, _ -> },
   launchMode: LaunchMode,
-  pendingSharedImage: SharedFlow<android.net.Uri>? = null,
+  pendingSharedImage: Flow<android.net.Uri>? = null,
   isAutoSource: Boolean = false,
+  home: ConversationHome? = null,
 ) {
   var showFullScreenImage by remember { mutableStateOf(false) }
-  var alternativesTarget by remember { mutableStateOf<AlternativesTarget?>(null) }
-  var outputTapMode by remember { mutableStateOf(OutputTapMode.None) }
-  var inputDictMode by remember { mutableStateOf(false) }
+  var alternativesTarget by remember(home?.side, to.code) { mutableStateOf<AlternativesTarget?>(null) }
+  var outputTapMode by remember(home?.side, to.code) { mutableStateOf(OutputTapMode.None) }
+  var inputDictMode by remember(home?.side, from.code) { mutableStateOf(false) }
   val hasAnyAlternatives = output?.alternatives?.isNotEmpty() == true
   val hasSourceDictionary = languageState.availabilityFor(from)?.dictionaryFiles == true
   val hasTargetDictionary = languageState.availabilityFor(to)?.dictionaryFiles == true
@@ -193,16 +203,59 @@ fun MainScreen(
   }
   // Flip the main image between the translation and the original (resets on a new image).
   var showOriginal by remember(displayImage) { mutableStateOf(false) }
-  val inputFocusController = remember { StyledTextFieldFocusController() }
+  val lowerFocus = remember { StyledTextFieldFocusController() }
+  val upperFocus = remember { StyledTextFieldFocusController() }
+  val inputFocusController = if (home?.side == ConversationSide.UPPER) upperFocus else lowerFocus
+  var focusSide by remember { mutableStateOf<ConversationSide?>(null) }
+  var flipped by rememberSaveable { mutableStateOf(false) }
+  val baseFrom = home?.selection?.source ?: from
+  val baseTo = home?.selection?.target ?: to
+  val context = LocalContext.current
+  val voice = home?.let { rememberConversationVoice(it.viewModel) }
+  val showingHistory = home?.showingHistory == true
+
+  LaunchedEffect(focusSide, home?.side) {
+    if (focusSide != null && focusSide == home?.side && !showingHistory) {
+      withFrameNanos { }
+      inputFocusController.focus()
+      focusSide = null
+    }
+  }
+  val editOtherSide = home?.let { state ->
+    {
+      val side = if (state.side == ConversationSide.UPPER) ConversationSide.LOWER else ConversationSide.UPPER
+      if (state.viewModel.translation.activateConversationSide(side)) {
+        focusSide = side
+      } else {
+        Toast.makeText(context, R.string.home_reverse_unavailable, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
+  val inputMessage = home?.let { state ->
+    { message: TranslatorMessage ->
+      when (message) {
+        is TranslatorMessage.TextInput -> state.viewModel.translation.editConversationText(state.side, message.text)
+        TranslatorMessage.ClearInput -> state.viewModel.translation.editConversationText(state.side, "")
+        else -> onMessage(message)
+      }
+    }
+  } ?: onMessage
   val sourceActions =
     rememberImageSourceActions(
-      onMessage = onMessage,
-      from = from,
-      to = to,
+      onMessage = { message ->
+        if (message is TranslatorMessage.SetImageUri || message is TranslatorMessage.SetDocumentPath) home?.onHistoryChange?.invoke(false)
+        onMessage(message)
+      },
+      from = baseFrom,
+      to = baseTo,
       pendingSharedImage = pendingSharedImage,
+      onSharedImage = { home?.onHistoryChange?.invoke(false) },
     )
+  val openCamera = {
+    home?.onHistoryChange?.invoke(false)
+    onLiveCamera()
+  }
   val extraTopPadding = if (launchMode == LaunchMode.Normal) 0.dp else 8.dp
-  val context = LocalContext.current
   val showOnlyOutputInReadonlyModal =
     launchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal
   val detectedInstalled =
@@ -210,10 +263,53 @@ fun MainScreen(
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
   val layoutDensity = AppLayout.density
   val dimens = layoutDensity.dimens
+  val languageRow: @Composable () -> Unit = {
+    Box(modifier = Modifier.testTag("export-section:Language selection")) {
+      LanguageSelectionRow(
+        from = baseFrom,
+        to = baseTo,
+        canSwap = canSwapLanguages,
+        languageState = languageState,
+        languageMetadata = languageMetadata,
+        onMessage = onMessage,
+        isAutoSource = isAutoSource,
+        detectedInstalled = detectedInstalled,
+        showAutoOption = !settings.disableCLD,
+        drawable =
+          if (launchMode == LaunchMode.Normal) {
+            Pair("Settings", R.drawable.settings)
+          } else {
+            Pair("Expand", R.drawable.open_in_full)
+          },
+        onSettings =
+          when {
+            home != null -> null
+            launchMode == LaunchMode.Normal -> onSettings
+            else -> ({ onMessage(TranslatorMessage.ChangeLaunchMode(LaunchMode.Normal)) })
+          },
+        bottomBar = home != null,
+      )
+    }
+  }
+  val sourceMenu: @Composable () -> Unit = {
+    InputSourceMenu(
+      input = home?.lowerText ?: input,
+      from = baseFrom,
+      onMessage = onMessage,
+      actions = sourceActions,
+      onCameraClick = openCamera,
+      screenTranslateEnabled = settings.experimentalScreenTranslate,
+      isAutoSource = isAutoSource,
+      includeVoice = false,
+    )
+  }
 
   // Handle back button when dictionary is open
   BackHandler(enabled = dictionary is DictionaryState.Open) {
     onMessage(TranslatorMessage.ClearDictionaryStack)
+  }
+  BackHandler(enabled = showingHistory && dictionary !is DictionaryState.Open) {
+    home?.onHistoryChange?.invoke(false)
   }
 
   Scaffold(
@@ -252,6 +348,7 @@ fun MainScreen(
         Modifier
           .fillMaxSize()
           .navigationBarsPadding()
+          .then(if (home != null) Modifier.imePadding() else Modifier)
           .padding(top = paddingValues.calculateTopPadding() + extraTopPadding, bottom = dimens.screenBottomPadding),
     ) {
       Column(
@@ -261,249 +358,245 @@ fun MainScreen(
             .padding(horizontal = dimens.screenHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
       ) {
-        Box(modifier = Modifier.testTag("export-section:Language selection")) {
-          LanguageSelectionRow(
-            from = from,
-            to = to,
-            canSwap = canSwapLanguages,
-            languageState = languageState,
-            languageMetadata = languageMetadata,
-            onMessage = onMessage,
-            isAutoSource = isAutoSource,
-            detectedInstalled = detectedInstalled,
-            showAutoOption = !settings.disableCLD,
-            drawable =
-              if (launchMode == LaunchMode.Normal) {
-                Pair("Settings", R.drawable.settings)
-              } else {
-                Pair(
-                  "Expand",
-                  R.drawable.open_in_full,
-                )
-              },
-            onSettings =
-              if (launchMode == LaunchMode.Normal) {
-                onSettings
-              } else {
-                { onMessage(TranslatorMessage.ChangeLaunchMode(LaunchMode.Normal)) }
-              },
-          )
+        if (home != null) {
+          ConversationTopBar(showingHistory, home.onHistoryChange, onSettings)
+        } else {
+          languageRow()
         }
 
-        BoxWithConstraints(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .weight(1f),
-        ) {
-          val parentHeight = maxHeight
-          val parentHeightPx = with(LocalDensity.current) { parentHeight.toPx() }
-          // Only ever read from measure/drag lambdas: reading it during composition
-          // would recompose both cards (and the interop EditText) on every drag frame.
-          // Only the full screen remembers the split: popups are a fraction of the screen
-          // tall, so a proportion picked for one doesn't carry over to the other.
-          val splitFraction =
-            rememberSaveable {
-              mutableFloatStateOf(
-                when (launchMode) {
-                  LaunchMode.Normal -> settings.mainInputSplit.fraction
-                  else -> InputSplit.DEFAULT.fraction
-                },
-              )
-            }
-
-          Column(
-            modifier = Modifier.fillMaxWidth(),
+        if (showingHistory && home != null && voice != null) {
+          ConversationHistory(home.viewModel, modifier = Modifier.weight(1f))
+          HistoryComposer(home, voice, sourceMenu)
+        } else {
+          BoxWithConstraints(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .weight(1f),
           ) {
-            // The detected-language prompt is an input modifier, so it lives at
-            // the bottom of the input card; in image mode (no input card) it
-            // sits directly under the image instead. A popup's input card is too
-            // short to share with it, so popups draw it outside their bounds
-            // (TranslatorApp) and none is drawn here.
-            val detectedLanguageSection: (@Composable () -> Unit)? =
-              if (launchMode == LaunchMode.Normal) {
-                {
-                  Box(modifier = Modifier.testTag("export-section:Detected language")) {
-                    DetectedLanguageSection(
-                      detectedLanguage = detectedLanguage,
-                      from = from,
-                      languageState = languageState,
+            val parentHeight = maxHeight
+            val parentHeightPx = with(LocalDensity.current) { parentHeight.toPx() }
+            // Only ever read from measure/drag lambdas: reading it during composition
+            // would recompose both cards (and the interop EditText) on every drag frame.
+            // Only the full screen remembers the split: popups are a fraction of the screen
+            // tall, so a proportion picked for one doesn't carry over to the other.
+            val splitFraction =
+              rememberSaveable {
+                mutableFloatStateOf(
+                  when (launchMode) {
+                    LaunchMode.Normal -> settings.mainInputSplit.fraction
+                    else -> InputSplit.DEFAULT.fraction
+                  },
+                )
+              }
+
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              // The detected-language prompt is an input modifier, so it lives at
+              // the bottom of the input card; in image mode (no input card) it
+              // sits directly under the image instead. A popup's input card is too
+              // short to share with it, so popups draw it outside their bounds
+              // (TranslatorApp) and none is drawn here.
+              val detectedLanguageSection: (@Composable () -> Unit)? =
+                if (launchMode == LaunchMode.Normal) {
+                  {
+                    Box(modifier = Modifier.testTag("export-section:Detected language")) {
+                      DetectedLanguageSection(
+                        detectedLanguage = detectedLanguage,
+                        from = baseFrom,
+                        languageState = languageState,
+                        onMessage = onMessage,
+                        downloads = downloads,
+                        isAutoSource = isAutoSource,
+                        onEvent = { event ->
+                          when (event) {
+                            is LanguageEvent.Download -> onDownload(DownloadRequest.Core(event.language))
+                            is LanguageEvent.Cancel -> onCancelDownload(DownloadId.Core(event.language))
+                            else -> Log.e("MainScreen", "Got unexpected event: $event")
+                          }
+                        },
+                      )
+                    }
+                  }
+                } else {
+                  null
+                }
+
+              if (displayImage != null) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                  ImageDisplaySection(
+                    displayImage = displayImage,
+                    originalImage = originalImage,
+                    showOriginal = showOriginal,
+                    isProcessing = isImageProcessing,
+                    detectedRegions = detectedRegions,
+                    wordSelection = imageWordSelection,
+                    maxHeight = parentHeight * 0.85f,
+                    onDictionaryLookup = { word, language ->
+                      onMessage(TranslatorMessage.DictionaryLookup(word, language))
+                    },
+                    onEditAsText = { text, language -> onMessage(TranslatorMessage.EditAsText(text, language)) },
+                    modifier = Modifier.fillMaxWidth().testTag("export-section:Image"),
+                  )
+                  Row(
+                    modifier =
+                      Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    if (from.code == "ja") {
+                      JapaneseOcrModeToggle(
+                        readingOrder = ocrReadingOrder,
+                        onMessage = onMessage,
+                      )
+                    }
+                    if (originalImage != null) {
+                      ActionPillButton(
+                        iconRes = R.drawable.flip,
+                        contentDescription =
+                          if (showOriginal) {
+                            stringResource(
+                              R.string.a11y_show_translated_image,
+                            )
+                          } else {
+                            stringResource(R.string.a11y_show_original_image)
+                          },
+                        showBackdrop = true,
+                        onClick = { showOriginal = !showOriginal },
+                      )
+                    }
+                    ShareImage(onMessage)
+                    ClearInput(
                       onMessage = onMessage,
-                      downloads = downloads,
-                      isAutoSource = isAutoSource,
-                      onEvent = { event ->
-                        when (event) {
-                          is LanguageEvent.Download -> onDownload(DownloadRequest.Core(event.language))
-                          is LanguageEvent.Cancel -> onCancelDownload(DownloadId.Core(event.language))
-                          else -> Log.e("MainScreen", "Got unexpected event: $event")
+                      showBackdrop = true,
+                    )
+                  }
+                }
+                detectedLanguageSection?.invoke()
+              }
+
+              val compact = layoutDensity == LayoutDensity.Compact || parentHeight < 285.dp
+              val panelHeader: @Composable (Boolean, Boolean, Language) -> Unit = { upper, translated, language ->
+                if (settings.multiTargetEnabled && (if (home != null) upper else translated)) {
+                  TargetTabsHeader(
+                    tabs = targetTabs,
+                    active = baseTo,
+                    candidates = languageState.allLanguages().filter { x ->
+                      x != baseFrom && x !in targetTabs &&
+                        (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
+                    },
+                    showAdd = true,
+                    onSwitch = { onMessage(TranslatorMessage.ToLang(it)) },
+                    onAdd = { onMessage(TranslatorMessage.AddTab(it)) },
+                    onRemove = { onMessage(TranslatorMessage.RemoveTab(it)) },
+                  )
+                } else {
+                  Text(
+                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.localizedName()),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              val flipTools: @Composable RowScope.() -> Unit = {
+                ToolIconButton(
+                  iconRes = R.drawable.rotate_right,
+                  contentDescription = stringResource(if (flipped) R.string.home_reset_card else R.string.home_flip_card),
+                  active = flipped,
+                  onClick = { flipped = !flipped },
+                )
+              }
+              val cardFooter: @Composable (Boolean) -> Unit = { upper ->
+                if (home != null && voice != null) {
+                  if (upper) {
+                    ConversationMicRow(ConversationSide.UPPER, baseTo, voice, enabled = home.canReverse, compact = compact)
+                  } else if (compact) {
+                    ConversationMicRow(ConversationSide.LOWER, baseFrom, voice, compact = true, sourceMenu = sourceMenu)
+                  } else {
+                    ConversationMicRow(
+                      ConversationSide.LOWER,
+                      baseFrom,
+                      voice,
+                      leadingSources = {
+                        Row {
+                          ActionPillButton(R.drawable.camera, stringResource(R.string.a11y_source_camera), onClick = openCamera)
+                          ActionPillButton(R.drawable.gallery, stringResource(R.string.a11y_source_photos), onClick = sourceActions.pickPhotos)
+                        }
+                      },
+                      sourceMenu = {
+                        Row {
+                          ActionPillButton(R.drawable.draft, stringResource(R.string.a11y_source_document), onClick = sourceActions.pickDocs)
+                          if (settings.experimentalScreenTranslate) {
+                            ActionPillButton(
+                              R.drawable.videocam,
+                              stringResource(R.string.a11y_translate_screen_live),
+                              onClick = {
+                                if (isAutoSource) {
+                                  Toast.makeText(context, R.string.screen_translate_needs_source, Toast.LENGTH_LONG).show()
+                                } else {
+                                  sourceActions.startScreen()
+                                }
+                              },
+                            )
+                          }
                         }
                       },
                     )
                   }
                 }
-              } else {
-                null
               }
-
-            if (displayImage != null) {
-              Box(modifier = Modifier.fillMaxWidth()) {
-                ImageDisplaySection(
-                  displayImage = displayImage,
-                  originalImage = originalImage,
-                  showOriginal = showOriginal,
-                  isProcessing = isImageProcessing,
-                  detectedRegions = detectedRegions,
-                  wordSelection = imageWordSelection,
-                  maxHeight = parentHeight * 0.85f,
-                  onDictionaryLookup = { word, language ->
-                    onMessage(TranslatorMessage.DictionaryLookup(word, language))
+              val inputPanel: @Composable (Modifier, Boolean) -> Unit = { paneModifier, upper ->
+                val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
+                val canSpeakInput =
+                  input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && (!isOtherAudioActive || home != null)
+                InputSection(
+                  input = input,
+                  inputTransliteration = inputTransliteration,
+                  from = from,
+                  onMessage = inputMessage,
+                  focusController = inputFocusController,
+                  fontFactor = settings.fontFactor,
+                  showTransliteration = settings.showTransliterationOnInput,
+                  canInputDict = canInputDict,
+                  inputDictMode = inputDictMode,
+                  onToggleInputDict = { inputDictMode = !inputDictMode },
+                  canSpeakInput = canSpeakInput,
+                  isInputAudioPlaying = speech == SpeechState.Playing(SpeechTarget.INPUT),
+                  isInputAudioLoading = speech == SpeechState.Loading(SpeechTarget.INPUT),
+                  sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
+                  selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
+                  availableSourceTtsVoices = availableSourceTtsVoices,
+                  onSourceTtsPlaybackSpeedChange = onSourceTtsPlaybackSpeedChange,
+                  onSourceTtsVoiceSelected = onSourceTtsVoiceSelected,
+                  onSpeakInput = onSpeakInput,
+                  onStopAudio = onStopAudio,
+                  showSourceRow = launchMode == LaunchMode.Normal && home == null,
+                  sourceActions = sourceActions,
+                  onCameraClick = openCamera,
+                  screenTranslateEnabled = settings.experimentalScreenTranslate,
+                  isAutoSource = isAutoSource && !upper,
+                  detectedSection = detectedLanguageSection.takeUnless { upper },
+                  modifier = paneModifier.testTag("export-section:Input"),
+                  header = if (home != null) { { panelHeader(upper, false, from) } } else null,
+                  extraTools = if (upper && home != null) flipTools else null,
+                  footer = if (home != null) { { cardFooter(upper) } } else null,
+                  onDraftChange = home?.let { state ->
+                    { text, composing -> state.viewModel.translation.editConversationText(state.side, text, composing) }
                   },
-                  onEditAsText = { text, language -> onMessage(TranslatorMessage.EditAsText(text, language)) },
-                  modifier = Modifier.fillMaxWidth().testTag("export-section:Image"),
                 )
-                Row(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopEnd)
-                      .padding(8.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  if (from.code == "ja") {
-                    JapaneseOcrModeToggle(
-                      readingOrder = ocrReadingOrder,
-                      onMessage = onMessage,
-                    )
-                  }
-                  if (originalImage != null) {
-                    ActionPillButton(
-                      iconRes = R.drawable.flip,
-                      contentDescription =
-                        if (showOriginal) {
-                          stringResource(
-                            R.string.a11y_show_translated_image,
-                          )
-                        } else {
-                          stringResource(R.string.a11y_show_original_image)
-                        },
-                      showBackdrop = true,
-                      onClick = { showOriginal = !showOriginal },
-                    )
-                  }
-                  ShareImage(onMessage)
-                  ClearInput(
-                    onMessage = onMessage,
-                    showBackdrop = true,
-                  )
-                }
               }
-              detectedLanguageSection?.invoke()
-            }
-
-            if (!showOnlyOutputInReadonlyModal && displayImage == null) {
-              val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
-              val canSpeakInput =
-                input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && !isOtherAudioActive
-              InputSection(
-                input = input,
-                inputTransliteration = inputTransliteration,
-                from = from,
-                onMessage = onMessage,
-                focusController = inputFocusController,
-                fontFactor = settings.fontFactor,
-                showTransliteration = settings.showTransliterationOnInput,
-                canInputDict = canInputDict,
-                inputDictMode = inputDictMode,
-                onToggleInputDict = { inputDictMode = !inputDictMode },
-                canSpeakInput = canSpeakInput,
-                isInputAudioPlaying = speech == SpeechState.Playing(SpeechTarget.INPUT),
-                isInputAudioLoading = speech == SpeechState.Loading(SpeechTarget.INPUT),
-                sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
-                selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
-                availableSourceTtsVoices = availableSourceTtsVoices,
-                onSourceTtsPlaybackSpeedChange = onSourceTtsPlaybackSpeedChange,
-                onSourceTtsVoiceSelected = onSourceTtsVoiceSelected,
-                onSpeakInput = onSpeakInput,
-                onStopAudio = onStopAudio,
-                showSourceRow = launchMode == LaunchMode.Normal,
-                sourceActions = sourceActions,
-                onCameraClick = onLiveCamera,
-                screenTranslateEnabled = settings.experimentalScreenTranslate,
-                isAutoSource = isAutoSource,
-                detectedSection = detectedLanguageSection,
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .layout { measurable, constraints ->
-                      val height =
-                        (constraints.maxHeight * splitFraction.floatValue).roundToInt()
-                      val placeable =
-                        measurable.measure(
-                          constraints.copy(minHeight = height, maxHeight = height),
-                        )
-                      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .testTag("export-section:Input"),
-              )
-              // A tiny screen has no height to spare for a drag band, and its
-              // keypad users can't drag anyway, so the split stays at half.
-              when (layoutDensity) {
-                LayoutDensity.Regular ->
-                  SplitHandle(
-                    onDrag = { delta ->
-                      splitFraction.floatValue =
-                        InputSplit(splitFraction.floatValue).dragged(delta / parentHeightPx).fraction
-                    },
-                    onDragStopped = {
-                      if (launchMode == LaunchMode.Normal) {
-                        onInputSplitChange(InputSplit(splitFraction.floatValue))
-                      }
-                    },
-                  )
-
-                LayoutDensity.Compact -> Spacer(modifier = Modifier.height(dimens.sectionSpacing))
-              }
-            }
-
-            // With an image the translation is shown in the image itself, so hide the output text
-            // field too (the input is already hidden above).
-            if (showOnlyOutputInReadonlyModal || displayImage == null) {
-              Box(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .testTag("export-section:Output")
-                    .let { m ->
-                      if (displayImage == null) {
-                        m.weight(1f, fill = true)
-                      } else {
-                        m.height(parentHeight * 0.5f)
-                      }
-                    },
-              ) {
+              val outputPanel: @Composable (Modifier, Boolean) -> Unit = { paneModifier, upper ->
                 TranslationField(
                   text = output,
-                  modifier = Modifier.fillMaxSize(),
+                  modifier = paneModifier.testTag("export-section:Output"),
                   label = to.localizedName(),
-                  header =
-                    if (settings.multiTargetEnabled) {
-                      {
-                        TargetTabsHeader(
-                          tabs = targetTabs,
-                          active = to,
-                          candidates =
-                            languageState.allLanguages().filter { x ->
-                              x != from && x !in targetTabs &&
-                                (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
-                            },
-                          showAdd = true,
-                          onSwitch = { onMessage(TranslatorMessage.ToLang(it)) },
-                          onAdd = { onMessage(TranslatorMessage.AddTab(it)) },
-                          onRemove = { onMessage(TranslatorMessage.RemoveTab(it)) },
-                        )
-                      }
-                    } else {
-                      null
-                    },
+                  header = if (home != null || settings.multiTargetEnabled) { { panelHeader(upper, true, to) } } else null,
+                  extraTools = if (upper && home != null) flipTools else null,
+                  footer = if (home != null) { { cardFooter(upper) } } else null,
+                  onTapToEdit = editOtherSide,
                   textStyle =
                     MaterialTheme.typography.bodyLarge.copy(
                       fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
@@ -618,9 +711,62 @@ fun MainScreen(
                   onVoiceSelected = onTtsVoiceSelected,
                 )
               }
+
+              if (home != null && displayImage == null) {
+                val upperModifier =
+                  Modifier.fillMaxWidth()
+                    .layout { measurable, constraints ->
+                      val upperFraction =
+                        if (parentHeight < 235.dp) {
+                          if (home.side == ConversationSide.UPPER) 0.61f else 0.39f
+                        } else {
+                          1f - splitFraction.floatValue
+                        }
+                      val height = (constraints.maxHeight * upperFraction).roundToInt()
+                      val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }.graphicsLayer { rotationZ = if (flipped) 180f else 0f }
+                val lowerModifier = Modifier.fillMaxWidth().weight(1f)
+                if (home.side == ConversationSide.UPPER) inputPanel(upperModifier, true) else outputPanel(upperModifier, true)
+                if (compact || parentHeightPx <= 0f) {
+                  Spacer(modifier = Modifier.height(dimens.sectionSpacing))
+                } else {
+                  SplitHandle(
+                    onDrag = { delta -> splitFraction.floatValue = InputSplit(splitFraction.floatValue).dragged(-delta / parentHeightPx).fraction },
+                    onDragStopped = { onInputSplitChange(InputSplit(splitFraction.floatValue)) },
+                  )
+                }
+                if (home.side == ConversationSide.UPPER) outputPanel(lowerModifier, false) else inputPanel(lowerModifier, false)
+              } else {
+                if (!showOnlyOutputInReadonlyModal && displayImage == null) {
+                  inputPanel(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                      val height = (constraints.maxHeight * splitFraction.floatValue).roundToInt()
+                      val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
+                    false,
+                  )
+                  if (layoutDensity == LayoutDensity.Regular && parentHeightPx > 0f) {
+                    SplitHandle(
+                      onDrag = { delta -> splitFraction.floatValue = InputSplit(splitFraction.floatValue).dragged(delta / parentHeightPx).fraction },
+                      onDragStopped = {
+                        if (launchMode == LaunchMode.Normal) onInputSplitChange(InputSplit(splitFraction.floatValue))
+                      },
+                    )
+                  } else {
+                    Spacer(modifier = Modifier.height(dimens.sectionSpacing))
+                  }
+                }
+                if (showOnlyOutputInReadonlyModal || displayImage == null) {
+                  val modifier = if (displayImage == null) Modifier.weight(1f) else Modifier.height(parentHeight * 0.5f)
+                  outputPanel(modifier.fillMaxWidth(), false)
+                }
+              }
             }
           }
         }
+        if (home != null) languageRow()
       }
     }
   }

@@ -63,6 +63,7 @@ class DottedUnderlineTextView
       }
 
     var wordTapListener: ((Int) -> Unit)? = null
+    var editTapListener: (() -> Unit)? = null
 
     var wordTapMode: Boolean = false
       set(value) {
@@ -90,11 +91,27 @@ class DottedUnderlineTextView
         },
       )
 
+    private val editDetector =
+      GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+          override fun onDown(e: MotionEvent): Boolean = true
+
+          override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            if (wordTapMode || hasSelection()) return false
+            val edit = editTapListener ?: return false
+            edit()
+            return true
+          }
+        },
+      )
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
       if (wordTapMode) {
         tapDetector.onTouchEvent(event)
         return true
       }
+      if (editTapListener != null) editDetector.onTouchEvent(event)
       return super.onTouchEvent(event)
     }
 

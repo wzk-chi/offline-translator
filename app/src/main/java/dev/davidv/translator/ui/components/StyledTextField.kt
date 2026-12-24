@@ -77,11 +77,13 @@ fun StyledTextField(
   focusController: StyledTextFieldFocusController? = null,
   wordTapMode: Boolean = false,
   onWordTap: ((Int) -> Unit)? = null,
+  onDraftChange: ((String, Boolean) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val currentText by rememberUpdatedState(text)
   val currentOnValueChange by rememberUpdatedState(onValueChange)
+  val currentOnDraftChange by rememberUpdatedState(onDraftChange)
   val actionModeCallback =
     remember(onDictionaryLookup) {
       DictionaryActionModeCallback(context, onDictionaryLookup)
@@ -116,6 +118,7 @@ fun StyledTextField(
           this.customInsertionActionModeCallback = actionModeCallback
           this.wordTapListener = onWordTap
           this.wordTapMode = wordTapMode
+          this.draftListener = onDraftChange?.let { { newText, composing -> currentOnDraftChange?.invoke(newText, composing) } }
           this.cursorRectListener = { rect ->
             scope.launch { bringIntoViewRequester.bringIntoView(rect.toComposeRect()) }
           }
@@ -152,6 +155,10 @@ fun StyledTextField(
               ) {}
 
               override fun afterTextChanged(s: Editable?) {
+                if (draftListener != null) {
+                  sendDraft()
+                  return
+                }
                 val newText = s?.toString() ?: ""
                 if (newText != currentText) {
                   currentOnValueChange(newText)
@@ -161,9 +168,13 @@ fun StyledTextField(
           )
         }
       },
+      onRelease = { editText ->
+        editText.draftListener = null
+        if (focusController != null && focusController.editText === editText) focusController.editText = null
+      },
       update = { editText ->
         if (editText.text.toString() != text) {
-          editText.setText(text)
+          editText.setSessionText(text)
         }
         editText.textSize = fontSize
         editText.setTextColor(textColor)
@@ -173,6 +184,7 @@ fun StyledTextField(
         editText.isFocusable = true
         editText.customSelectionActionModeCallback = actionModeCallback
         editText.wordTapListener = onWordTap
+        editText.draftListener = onDraftChange?.let { { newText, composing -> currentOnDraftChange?.invoke(newText, composing) } }
         // The setter owns isFocusableInTouchMode / cursor visibility, so leave
         // those to it rather than forcing them back on every recomposition.
         editText.wordTapMode = wordTapMode

@@ -59,9 +59,10 @@ private fun rememberInputSources(
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
   isAutoSource: Boolean,
+  includeVoice: Boolean = true,
 ): List<InputSource> {
   val context = LocalContext.current
-  val speechInput = rememberSpeechInput(input = input, from = from, onMessage = onMessage)
+  val speechInput = if (includeVoice) rememberSpeechInput(input = input, from = from, onMessage = onMessage) else null
   val screen =
     InputSource(
       iconRes = R.drawable.videocam,
@@ -130,9 +131,10 @@ fun InputSourceMenu(
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
   isAutoSource: Boolean,
+  includeVoice: Boolean = true,
 ) {
   val sources =
-    rememberInputSources(input, from, onMessage, actions, onCameraClick, screenTranslateEnabled, isAutoSource)
+    rememberInputSources(input, from, onMessage, actions, onCameraClick, screenTranslateEnabled, isAutoSource, includeVoice)
   var expanded by remember { mutableStateOf(false) }
 
   Box {

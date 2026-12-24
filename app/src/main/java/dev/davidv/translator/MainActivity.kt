@@ -75,12 +75,12 @@ class MainActivity : ComponentActivity() {
           languageMetadataManager = app.languageMetadataManager,
           initialText = textToTranslate,
           initialLaunchMode = launchMode,
+          historyStore = app.translationHistoryStore,
         ),
       )[TranslatorViewModel::class.java]
 
     // Deliver any shared input now that the ViewModel exists.
-    sharedImageUri?.let { viewModel.setSharedImageUri(it) }
-    sharedDocumentUri?.let { viewModel.documents.importShared(it) }
+    viewModel.deliverInitialShare(sharedImageUri, sharedDocumentUri)
     if (openLanguageManager) {
       viewModel.requestLanguageManager()
       openLanguageManager = false

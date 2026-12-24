@@ -29,19 +29,25 @@ import dev.davidv.translator.FilePathManager
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
 import dev.davidv.translator.LaunchMode
+import dev.davidv.translator.MainSelection
 import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.TranslationCoordinator
+import dev.davidv.translator.TranslationHistoryEntry
+import dev.davidv.translator.TranslationHistoryStore
 import dev.davidv.translator.TranslatorMessage
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.serialization.SerializationException
+import java.io.IOException
 
 class TranslatorViewModel(
   appContext: Context,
@@ -52,8 +58,10 @@ class TranslatorViewModel(
   val languageMetadataManager: LanguageMetadataManager,
   initialText: String,
   initialLaunchMode: LaunchMode,
+  private val historyStore: TranslationHistoryStore? = null,
 ) : ViewModel() {
   val languageStateManager = LanguageStateManager(viewModelScope, catalogRepository)
+  val hasConversationHome = historyStore != null
 
   private val eventSink = UiEvents(viewModelScope)
   val uiEvents: SharedFlow<UiEvent> = eventSink.flow
@@ -68,6 +76,7 @@ class TranslatorViewModel(
       languageMetadataManager = languageMetadataManager,
       uiEvents = eventSink,
       initialText = initialText,
+      historyStore = historyStore,
     )
 
   val dictionary = DictionarySession(languageStateManager.catalog, eventSink)
@@ -97,8 +106,16 @@ class TranslatorViewModel(
   private val _modalVisible = MutableStateFlow(true)
   val modalVisible: StateFlow<Boolean> = _modalVisible.asStateFlow()
 
-  private val _pendingSharedImage = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 1)
-  val pendingSharedImage: SharedFlow<Uri> = _pendingSharedImage.asSharedFlow()
+  private val _pendingSharedImage = Channel<Uri>(Channel.CONFLATED)
+  val pendingSharedImage: Flow<Uri> = _pendingSharedImage.receiveAsFlow()
+
+  private val _historyEntries = MutableStateFlow<List<TranslationHistoryEntry>>(emptyList())
+  val historyEntries: StateFlow<List<TranslationHistoryEntry>> = _historyEntries.asStateFlow()
+
+  private var pendingConversationSpeech: ConversationSpeechRequest? = null
+  private var initialShareDelivered = false
+  private val _pendingSpeechSide = MutableStateFlow<ConversationSide?>(null)
+  val pendingSpeechSide: StateFlow<ConversationSide?> = _pendingSpeechSide.asStateFlow()
 
   // Deep link from the system TTS settings ("install voice data"). Conflated so a
   // request raised before the UI is listening is still delivered, exactly once.
@@ -106,6 +123,22 @@ class TranslatorViewModel(
   val languageManagerRequests: Flow<Unit> = _languageManagerRequests.receiveAsFlow()
 
   init {
+    if (historyStore != null) {
+      viewModelScope.launch {
+        translation.selection.collect { if (it == MainSelection.NoLanguages) finishConversationSpeech(null) }
+      }
+      viewModelScope.launch {
+        historyStore.entries
+          .retryWhen { cause, _ ->
+            if (cause !is IOException) return@retryWhen false
+            delay(2000)
+            true
+          }.catch { cause ->
+            if (cause !is SerializationException) throw cause
+            Log.w("TranslationHistory", "Could not read translation history")
+          }.collect { _historyEntries.value = it }
+      }
+    }
     viewModelScope.launch {
       languageStateManager.fileEvents.collect { event ->
         when (event) {
@@ -120,7 +153,7 @@ class TranslatorViewModel(
 
   fun handleMessage(message: TranslatorMessage) {
     if (message !is TranslatorMessage.TextInput) {
-      Log.d("HandleMessage", "Handle: $message")
+      Log.d("HandleMessage", message.javaClass.simpleName)
     }
 
     when (message) {
@@ -141,7 +174,42 @@ class TranslatorViewModel(
   }
 
   fun setSharedImageUri(uri: Uri) {
-    _pendingSharedImage.tryEmit(uri)
+    _pendingSharedImage.trySend(uri)
+  }
+
+  fun deliverInitialShare(image: Uri?, document: Uri?) {
+    if (initialShareDelivered) return
+    initialShareDelivered = true
+    image?.let(::setSharedImageUri)
+    document?.let(documents::importShared)
+  }
+
+  fun beginConversationSpeech(side: ConversationSide): String? {
+    if (pendingConversationSpeech != null) return null
+    val request = translation.beginConversationSpeech(side) ?: return null
+    pendingConversationSpeech = request
+    _pendingSpeechSide.value = side
+    return request.fromCode
+  }
+
+  fun finishConversationSpeech(text: String?) {
+    val request = pendingConversationSpeech ?: return
+    pendingConversationSpeech = null
+    _pendingSpeechSide.value = null
+    if (!text.isNullOrBlank()) translation.acceptConversationSpeech(request, text)
+  }
+
+  fun toggleHistoryFavorite(id: String) {
+    val store = historyStore ?: return
+    viewModelScope.launch {
+      try {
+        store.toggleFavorite(id)
+      } catch (e: IOException) {
+        Log.w("TranslationHistory", "Could not update favorite")
+      } catch (e: SerializationException) {
+        Log.w("TranslationHistory", "Could not read translation history")
+      }
+    }
   }
 
   fun requestLanguageManager() {
@@ -168,6 +236,7 @@ class TranslatorViewModelFactory(
   private val languageMetadataManager: LanguageMetadataManager,
   private val initialText: String,
   private val initialLaunchMode: LaunchMode,
+  private val historyStore: TranslationHistoryStore? = null,
 ) : ViewModelProvider.Factory {
   @Suppress("UNCHECKED_CAST")
   override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -180,5 +249,6 @@ class TranslatorViewModelFactory(
       languageMetadataManager = languageMetadataManager,
       initialText = initialText,
       initialLaunchMode = initialLaunchMode,
+      historyStore = historyStore,
     ) as T
 }
