@@ -37,17 +37,28 @@ data class Language(
   override fun toString(): String = "Language($code)"
 }
 
+private fun Language.cldrTag(): String =
+  when (code) {
+    "zh" -> "zh-Hans"
+    "zh_hant" -> "zh-Hant"
+    else -> code
+  }
+
 fun Language.localizedName(locale: Locale = Locale.getDefault()): String {
-  val tag =
-    when (code) {
-      "zh" -> "zh-Hans"
-      "zh_hant" -> "zh-Hant"
-      else -> code
-    }
+  val tag = cldrTag()
   val raw = Locale.forLanguageTag(tag).getDisplayName(locale)
   // forLanguageTag echoes the subtag back verbatim when CLDR has no entry for it
   val name = if (raw.isBlank() || raw.equals(tag, ignoreCase = true)) displayName else raw
   // CLDR lowercases language names in many locales (e.g. fr "persan"); title-case for list display
+  return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+}
+
+// Name of the language in the language itself (e.g. "English", "简体中文").
+fun Language.nativeName(): String {
+  val tag = cldrTag()
+  val locale = Locale.forLanguageTag(tag)
+  val raw = locale.getDisplayName(locale)
+  val name = if (raw.isBlank() || raw.equals(tag, ignoreCase = true)) displayName else raw
   return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
 

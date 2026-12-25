@@ -90,6 +90,7 @@ import dev.davidv.translator.Script
 import dev.davidv.translator.TranslatedText
 import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.localizedName
+import dev.davidv.translator.nativeName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.DictionaryState
 import dev.davidv.translator.ui.ConversationSide
@@ -494,7 +495,7 @@ fun MainScreen(
                   )
                 } else {
                   Text(
-                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.localizedName()),
+                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName()),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
