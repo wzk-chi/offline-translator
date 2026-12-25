@@ -76,11 +76,24 @@ private fun convertGroup(
   jobs: List<MigrationJobRecord>,
   onProgress: (Int, Int, String) -> Unit,
   onJobDone: (MigrationJobRecord) -> Unit,
+  onUnavailableDiscard: (List<MigrationJobRecord>) -> Unit,
 ) {
   // Jobs already satisfied — cleanup-only, or whose `.mnn` already exists from a
   // prior/duplicate run — need no conversion and must NOT drive the progress bar.
   // Otherwise an intermittent re-run (e.g. the gate re-mounting on an activity
   // recreate) visibly sweeps the bar again over already-migrated models.
+  if (!ModelConverterJni.isAvailable) {
+    // Built with -PskipModelConverter: without the native converter the conversion
+    // loop can never succeed, and keeping the jobs would block the app on the
+    // migration gate forever. Drop the legacy .onnx sources (like "Delete all")
+    // so MNN models from the catalog are used instead.
+    val remaining = jobs.filter { job -> !job.needsConvert || !File(baseDir, job.mnnPath).exists() }
+    if (remaining.isNotEmpty()) {
+      Log.w(TAG, "libmodel_converter.so not in APK; discarding ${remaining.size} legacy ONNX files")
+      onUnavailableDiscard(remaining)
+    }
+    return
+  }
   val toConvert =
     jobs.filter { job ->
       val done = !job.needsConvert || File(baseDir, job.mnnPath).exists()
@@ -136,7 +149,7 @@ fun MigrationGate(
 
         val (docDetect, tts) = plan.partition { it.feature == FEATURE_DOC_DETECT }
         if (docDetect.isNotEmpty()) {
-          convertGroup(catalog.baseDir, docDetect, { _, _, _ -> }) { catalogRepository.discardMigration(listOf(it)) }
+          convertGroup(catalog.baseDir, docDetect, { _, _, _ -> }, { catalogRepository.discardMigration(listOf(it)) }, catalogRepository::discardMigration)
         }
         ttsJobs = tts
         if (tts.isEmpty()) {
@@ -158,7 +171,13 @@ fun MigrationGate(
         withContext(Dispatchers.IO) {
           val catalog = catalogRepository.catalog.value
           if (convert) {
-            convertGroup(catalog.baseDir, ttsJobs, ttsProgress) { catalogRepository.discardMigration(listOf(it)) }
+            convertGroup(
+              catalog.baseDir,
+              ttsJobs,
+              ttsProgress,
+              { catalogRepository.discardMigration(listOf(it)) },
+              catalogRepository::discardMigration,
+            )
           } else {
             // Drop the voices: delete every source .onnx without converting.
             catalogRepository.discardMigration(ttsJobs)

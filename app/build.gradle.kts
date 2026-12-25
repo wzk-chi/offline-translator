@@ -180,7 +180,11 @@ val abiToCargoTarget =
     "x86" to "x86",
   )
 
-val cargoProfileArgs = listOf("--release")
+val cargoProfileName = project.findProperty("cargoProfile")?.toString() ?: "release"
+require(cargoProfileName == "release" || cargoProfileName == "debug") {
+  "cargoProfile must be 'release' or 'debug', got '$cargoProfileName'"
+}
+val cargoProfileArgs = if (cargoProfileName == "release") listOf("--release") else emptyList()
 
 val abiToBindingsTask =
   abiToCargoTarget.mapValues { (abi, cargoTarget) ->
@@ -227,7 +231,7 @@ val abiToBindingsTask =
       inputs.property("androidApi", bindingsAndroidApi)
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
-      inputs.property("cargoProfile", "release")
+      inputs.property("cargoProfile", cargoProfileName)
       outputs.file(File(jniLibAbiDir(abi), "libbindings.so"))
       outputs.file(File(jniLibAbiDir(abi), "libc++_shared.so"))
 
@@ -311,7 +315,7 @@ val abiToConverterTask =
       inputs.property("androidApi", bindingsAndroidApi)
       inputs.property("androidNdkRoot", ndk)
       inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
-      inputs.property("cargoProfile", "release")
+      inputs.property("cargoProfile", cargoProfileName)
       // libc++_shared.so is produced/owned by the bindings task; this task only
       // owns its own .so to avoid overlapping gradle outputs.
       outputs.file(File(jniLibAbiDir(abi), "libmodel_converter.so"))
@@ -363,6 +367,7 @@ val selectedAbis =
   }
 val bindingsTasks = selectedAbis.mapNotNull { abiToBindingsTask[it] }
 val converterTasks = selectedAbis.mapNotNull { abiToConverterTask[it] }
+val skipModelConverter = project.findProperty("skipModelConverter")?.toString()?.toBoolean() == true
 
 val bindgenHostBinary = File(bindingsBindgenRootDir, "target/release/uniffi-bindgen")
 
@@ -413,8 +418,22 @@ val generateUniffiBindings =
 
 tasks.named("preBuild") {
   dependsOn(bindingsTasks)
-  dependsOn(converterTasks)
+  if (!skipModelConverter) {
+    dependsOn(converterTasks)
+  }
   dependsOn(generateUniffiBindings)
+}
+
+if (skipModelConverter) {
+  // Removing the converter task dependency alone would still package a stale
+  // libmodel_converter.so left in jniLibs by an earlier build.
+  tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("NativeLibs")) {
+      doFirst {
+        selectedAbis.forEach { abi -> File(jniLibAbiDir(abi), "libmodel_converter.so").delete() }
+      }
+    }
+  }
 }
 
 dependencies {

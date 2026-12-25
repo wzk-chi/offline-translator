@@ -1,35 +1,38 @@
 name: Build Android App
 
+# Manual runs only: builds are never triggered by pushes or pull requests.
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
-  # Manual runs build a debug APK for arm64 only; debug APKs are signed with the
-  # debug keystore and install without a separate signing step.
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build variant'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      abi:
+        description: 'Target ABI'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - all
 
 jobs:
-  build:
+  prepare-image:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            label: arm64
-            task: ${{ github.event_name == 'workflow_dispatch' && 'assembleDebug' || 'assembleRelease' }}
-          - abi: armeabi-v7a
-            label: armv7
-            task: assembleRelease
+    outputs:
+      tag: ${{ steps.img.outputs.tag }}
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
-      with:
-        submodules: 'recursive'
 
     - name: Compute image tag
       id: img
@@ -44,11 +47,9 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
+    # Runs once per workflow run so parallel ABI jobs never race to build and
+    # push the same image tag.
     - name: Pull or build image
-      # Manual runs only need the arm64 debug APK. This step needs the same
-      # condition as the build and upload steps below: without it the armv7 job
-      # builds the image alongside the arm64 job and both push the same image.
-      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       run: |
         TAG=${{ steps.img.outputs.tag }}
         if ! docker pull "$TAG" 2>/dev/null; then
@@ -57,19 +58,108 @@ jobs:
           docker push "$TAG"
         fi
 
-    - name: Build ${{ matrix.label }}
-      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
+  build:
+    needs: prepare-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            cargo_target: aarch64-linux-android
+            label: arm64
+          - abi: armeabi-v7a
+            cargo_target: armv7-linux-androideabi
+            label: armv7
+    # matrix context is expanded before job-level `if` is evaluated, so the
+    # unselected ABI jobs are never created.
+    if: inputs.abi == 'all' || matrix.abi == inputs.abi
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+
+    - name: Log in to GHCR
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Pull image
+      run: docker pull "${{ needs.prepare-image.outputs.tag }}"
+
+    # Caches live on the runner under .ci-cache and are bind-mounted into the
+    # container. Cargo's `bin/` is intentionally never mounted so the image's
+    # rustup/cargo/cargo-ndk binaries are not shadowed by an empty directory.
+    - name: Restore Cargo registry and git cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          .ci-cache/cargo-home/registry
+          .ci-cache/cargo-home/git
+        key: cargo-home-${{ matrix.abi }}-${{ hashFiles('app/src/main/bindings/Cargo.lock', 'app/bindings-bindgen/Cargo.lock') }}
+        restore-keys: |
+          cargo-home-${{ matrix.abi }}-
+
+    - name: Restore Gradle cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          .ci-cache/gradle-home/caches
+          .ci-cache/gradle-home/wrapper
+        key: gradle-home-${{ matrix.abi }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: |
+          gradle-home-${{ matrix.abi }}-
+
+    - name: Restore Rust target cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          app/src/main/bindings/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
+          app/src/main/model-converter/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
+          app/bindings-bindgen/target
+          app/src/main/jniLibs/${{ matrix.abi }}
+        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/**', 'app/src/main/model-converter/**', 'app/bindings-bindgen/**') }}
+        restore-keys: |
+          rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-
+
+    - name: Build ${{ matrix.label }} (${{ inputs.build_type }})
       run: |
+        mkdir -p .ci-cache/cargo-home/registry .ci-cache/cargo-home/git .ci-cache/gradle-home
+        TASK=assembleRelease
+        NATIVE_ARGS=""
+        if [ "${{ inputs.build_type }}" = "debug" ]; then
+          TASK=assembleDebug
+          # Debug iterations don't need the 8-minute ONNX converter build, and
+          # Cargo's dev profile (opt-level=1, no LTO) builds Rust much faster.
+          NATIVE_ARGS="-PskipModelConverter -PcargoProfile=debug"
+        fi
         docker run --rm \
           -v ${{ github.workspace }}:/build/build/dev.davidv.translator/ \
+          -v ${{ github.workspace }}/.ci-cache/cargo-home/registry:/home/vagrant/.cargo/registry \
+          -v ${{ github.workspace }}/.ci-cache/cargo-home/git:/home/vagrant/.cargo/git \
+          -v ${{ github.workspace }}/.ci-cache/gradle-home:/.gradle \
+          -e GRADLE_USER_HOME=/.gradle \
+          -e CARGO_HOME=/home/vagrant/.cargo \
           --user $(id -u):$(id -g) \
-          ${{ steps.img.outputs.tag }} \
-          ./gradlew ${{ matrix.task }} -PtargetAbi=${{ matrix.abi }}
+          "${{ needs.prepare-image.outputs.tag }}" \
+          ./gradlew "$TASK" -PtargetAbi=${{ matrix.abi }} $NATIVE_ARGS
+
+    - name: Prune incremental Rust cache
+      # Keep restored caches compact (10 GB repo quota): Cargo's per-crate
+      # incremental dir is large and regenerated automatically on demand.
+      run: |
+        find app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target \
+          -type d -name incremental -prune -exec rm -rf {} + 2>/dev/null || true
 
     - name: Upload APK artifacts
-      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       uses: actions/upload-artifact@v4
       with:
-        name: apk-${{ matrix.label }}
+        name: apk-${{ matrix.label }}-${{ inputs.build_type }}
         path: app/build/outputs/apk/**/*.apk
         retention-days: 30
