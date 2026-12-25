@@ -28,7 +28,7 @@ android {
     }
   }
   defaultConfig {
-    applicationId = "dev.davidv.translator"
+    applicationId = "com.wzk.translator"
     minSdk = 23
     targetSdk = 36
     versionCode = 32
