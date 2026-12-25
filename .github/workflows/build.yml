@@ -127,9 +127,16 @@ jobs:
           app/src/main/model-converter/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
           app/bindings-bindgen/target
           app/src/main/jniLibs/${{ matrix.abi }}
-        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/**', 'app/src/main/model-converter/**', 'app/bindings-bindgen/**') }}
+        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/Cargo.toml', 'app/src/main/bindings/Cargo.lock', 'app/src/main/bindings/uniffi.toml', 'app/src/main/bindings/src/**/*.rs', 'app/src/main/model-converter/Cargo.toml', 'app/src/main/model-converter/src/**/*.rs', 'app/bindings-bindgen/Cargo.toml', 'app/bindings-bindgen/src/**/*.rs') }}
         restore-keys: |
           rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-
+
+    - name: Decode signing keystore
+      if: inputs.abi == 'all' || matrix.abi == inputs.abi
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      run: |
+        echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ci-keystore.jks"
 
     - name: Build ${{ matrix.label }} (${{ inputs.build_type }})
       if: inputs.abi == 'all' || matrix.abi == inputs.abi
@@ -141,9 +148,16 @@ jobs:
           TASK=assembleDebug
           # Debug iterations don't need the 8-minute ONNX converter build, and
           # Cargo's dev profile (opt-level=1, no LTO) builds Rust much faster.
-          NATIVE_ARGS="-PskipModelConverter -PcargoProfile=debug"
+          NATIVE_ARGS="-PskipModelConverter=true -PcargoProfile=debug"
+        fi
+        KEY_ENV=""
+        KS_MOUNT=""
+        if [ -s "$RUNNER_TEMP/ci-keystore.jks" ]; then
+          KS_MOUNT="-v $RUNNER_TEMP/ci-keystore.jks:/tmp/ci-keystore.jks:ro"
+          KEY_ENV="-e SIGNING_KEYSTORE=/tmp/ci-keystore.jks -e SIGNING_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} -e SIGNING_KEY_ALIAS=${{ secrets.KEY_ALIAS }} -e SIGNING_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}"
         fi
         docker run --rm \
+          $KS_MOUNT $KEY_ENV \
           -v ${{ github.workspace }}:/build/build/dev.davidv.translator/ \
           -v ${{ github.workspace }}/.ci-cache/cargo-home/registry:/home/vagrant/.cargo/registry \
           -v ${{ github.workspace }}/.ci-cache/cargo-home/git:/home/vagrant/.cargo/git \
@@ -159,6 +173,10 @@ jobs:
       # Keep restored caches compact (10 GB repo quota): Cargo's per-crate
       # incremental dir is large and regenerated automatically on demand.
       run: |
+        rm -f "$RUNNER_TEMP/ci-keystore.jks"
+        # Files created by the container may be owned by another uid; make them
+        # readable so actions/cache can archive them.
+        chmod -R a+rX app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target .ci-cache 2>/dev/null || true
         find app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target \
           -type d -name incremental -prune -exec rm -rf {} + 2>/dev/null || true
 

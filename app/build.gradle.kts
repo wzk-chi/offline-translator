@@ -51,13 +51,24 @@ android {
     }
   }
 
+  signingConfigs {
+    if (System.getenv("SIGNING_KEYSTORE") != null) {
+      create("ciSigning") {
+        storeFile = file(System.getenv("SIGNING_KEYSTORE"))
+        storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+        keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+        keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      // Self-use CI builds: sign release with the debug key so artifacts install
-      // and can be swapped with debug builds without uninstalling.
-      signingConfig = signingConfigs.getByName("debug")
+      // When CI supplies a fixed keystore, use it for both debug and release so
+      // subsequent CI builds can always overwrite existing installs in place.
+      signingConfig = signingConfigs.findByName("ciSigning")
       // when building in F-Droid CI, the `cargo` binary is not in path
       // so there's a prebuild step to modify this file and replace "cargo"
       // with the full path to cargo (/home/vagrant/.cargo/bin/..)
@@ -73,6 +84,9 @@ android {
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
       )
+    }
+    debug {
+      signingConfig = signingConfigs.findByName("ciSigning") ?: signingConfigs.getByName("debug")
     }
   }
   compileOptions {
@@ -370,7 +384,8 @@ val selectedAbis =
   }
 val bindingsTasks = selectedAbis.mapNotNull { abiToBindingsTask[it] }
 val converterTasks = selectedAbis.mapNotNull { abiToConverterTask[it] }
-val skipModelConverter = project.findProperty("skipModelConverter")?.toString()?.toBoolean() == true
+// Gradle's `-Pname` (without `=value`) sets the property to "" rather than "true".
+val skipModelConverter = project.findProperty("skipModelConverter")?.toString().let { it == "" || it.toBoolean() }
 
 val bindgenHostBinary = File(bindingsBindgenRootDir, "target/release/uniffi-bindgen")
 
@@ -428,10 +443,16 @@ tasks.named("preBuild") {
 }
 
 if (skipModelConverter) {
+  // Skip even if another task in the graph still pulls in converterTasks
+  // (e.g. task creation via tasks.configureEach above).
+  converterTasks.forEach { task ->
+    task.configure { onlyIf { false } }
+  }
   // Removing the converter task dependency alone would still package a stale
   // libmodel_converter.so left in jniLibs by an earlier build.
   tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("NativeLibs")) {
+      mustRunAfter(converterTasks)
       doFirst {
         selectedAbis.forEach { abi -> File(jniLibAbiDir(abi), "libmodel_converter.so").delete() }
       }
