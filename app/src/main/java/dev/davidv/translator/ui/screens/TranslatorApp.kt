@@ -52,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -648,34 +649,51 @@ fun TranslatorApp(
             startDestination = startDestination,
           ) {
             composable("no_languages") {
-              val noLanguages: @Composable () -> Unit = {
+              val onDone: () -> Unit = {
+                if (selection is MainSelection.Ready) {
+                  navController.navigate("main") {
+                    popUpTo("no_languages") { inclusive = true }
+                  }
+                }
+              }
+              val onSettings: () -> Unit = { navController.navigate("settings") }
+              if (viewModel.hasConversationHome) {
+                // Same Scaffold + surfaceContainer layout as MainScreen so status bar,
+                // navigation bar and list background all paint one continuous surface.
+                BackHandler(enabled = showHistory) { changeHistory(false) }
+                Scaffold(
+                  modifier = Modifier.fillMaxSize(),
+                  containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                  bottomBar = {
+                    if (!showHistory) LanguageSetupDoneBar(enabled = languageState.hasLanguages, onDone = onDone)
+                  },
+                ) { paddingValues ->
+                  Column(
+                    modifier = Modifier.fillMaxSize().padding(paddingValues),
+                  ) {
+                    ConversationTopBar(showingHistory = showHistory, onHistoryChange = changeHistory, onSettings = onSettings)
+                    if (showHistory) {
+                      ConversationHistory(viewModel, Modifier.weight(1f))
+                    } else {
+                      LanguageSetupContent(
+                        settingsManager = viewModel.settingsManager,
+                        languageStateManager = viewModel.languageStateManager,
+                        languageMetadataManager = viewModel.languageMetadataManager,
+                        downloadManager = downloadManager,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                }
+              } else {
                 NoLanguagesScreen(
                   settingsManager = viewModel.settingsManager,
-                  onDone = {
-                    if (selection is MainSelection.Ready) {
-                      navController.navigate("main") {
-                        popUpTo("no_languages") { inclusive = true }
-                      }
-                    }
-                  },
-                  onSettings = { navController.navigate("settings") },
+                  onDone = onDone,
+                  onSettings = onSettings,
                   languageStateManager = viewModel.languageStateManager,
                   languageMetadataManager = viewModel.languageMetadataManager,
                   downloadManager = downloadManager,
                 )
-              }
-              if (viewModel.hasConversationHome) {
-                BackHandler(enabled = showHistory) { changeHistory(false) }
-                Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp)) {
-                  ConversationTopBar(showHistory, changeHistory, onSettings = { navController.navigate("settings") })
-                  if (showHistory) {
-                    ConversationHistory(viewModel, Modifier.weight(1f))
-                  } else {
-                    Box(modifier = Modifier.weight(1f)) { noLanguages() }
-                  }
-                }
-              } else {
-                noLanguages()
               }
             }
 

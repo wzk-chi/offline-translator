@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.AppSettings
@@ -51,6 +49,7 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
 import dev.davidv.translator.R
+import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.adblock.AdblockManager
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
@@ -60,25 +59,59 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoLanguagesScreen(
-  settingsManager: dev.davidv.translator.SettingsManager,
+  settingsManager: SettingsManager,
   onDone: () -> Unit,
   onSettings: () -> Unit,
   languageStateManager: LanguageStateManager,
-  languageMetadataManager: dev.davidv.translator.LanguageMetadataManager,
+  languageMetadataManager: LanguageMetadataManager,
   downloadManager: DownloadManager,
 ) {
-  val state by languageStateManager.languageState.collectAsState()
+  val hasLanguages =
+    languageStateManager.languageState
+      .collectAsState()
+      .value
+      .hasLanguages
+  Scaffold(
+    modifier = Modifier.fillMaxSize(),
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    topBar = {
+      TopAppBar(
+        title = { Text(stringResource(R.string.nolang_title)) },
+        actions = {
+          IconButton(onClick = onSettings) {
+            Icon(
+              painterResource(id = R.drawable.settings),
+              contentDescription = stringResource(R.string.a11y_settings),
+            )
+          }
+        },
+      )
+    },
+    bottomBar = {
+      LanguageSetupDoneBar(enabled = hasLanguages, onDone = onDone)
+    },
+  ) { paddingValues ->
+    LanguageSetupContent(
+      settingsManager = settingsManager,
+      languageStateManager = languageStateManager,
+      languageMetadataManager = languageMetadataManager,
+      downloadManager = downloadManager,
+      modifier = Modifier.padding(paddingValues),
+    )
+  }
+}
+
+@Composable
+internal fun LanguageSetupContent(
+  settingsManager: SettingsManager,
+  languageStateManager: LanguageStateManager,
+  languageMetadataManager: LanguageMetadataManager,
+  downloadManager: DownloadManager,
+  modifier: Modifier = Modifier,
+) {
   val context = LocalContext.current
   val dimens = AppLayout.dimens
-  val settingsButton: @Composable () -> Unit = {
-    IconButton(onClick = onSettings) {
-      Icon(
-        painterResource(id = R.drawable.settings),
-        contentDescription = stringResource(R.string.a11y_settings),
-      )
-    }
-  }
-  val prompt: @Composable (Modifier) -> Unit = { modifier ->
+  val prompt: @Composable (Modifier) -> Unit = { promptModifier ->
     Text(
       text = stringResource(R.string.nolang_prompt),
       style =
@@ -88,94 +121,50 @@ fun NoLanguagesScreen(
         },
       textAlign = TextAlign.Center,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = modifier,
+      modifier = promptModifier,
     )
   }
 
-  // A tiny screen can't afford a 64 dp bar, a bottom button and a prompt
-  // above the list, so Done joins the short top bar and the prompt scrolls
-  // away as the list's first item.
-  when (AppLayout.density) {
-    LayoutDensity.Regular ->
-      Scaffold(
-        topBar = {
-          TopAppBar(
-            title = { Text(stringResource(R.string.nolang_title)) },
-            actions = { settingsButton() },
-          )
+  Column(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .padding(horizontal = dimens.setupHorizontalPadding),
+  ) {
+    if (AppLayout.density == LayoutDensity.Regular) {
+      prompt(Modifier.padding(top = 16.dp, bottom = 8.dp))
+    }
+    LanguageAssetManagerScreen(
+      context = context,
+      languageStateManager = languageStateManager,
+      languageMetadataManager = languageMetadataManager,
+      settingsManager = settingsManager,
+      downloadManager = downloadManager,
+      listHeader =
+        if (AppLayout.density == LayoutDensity.Compact) {
+          { prompt(Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
+        } else {
+          null
         },
-        bottomBar = {
-          Button(
-            onClick = onDone,
-            enabled = state.hasLanguages,
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-                .navigationBarsPadding(),
-          ) {
-            Text(stringResource(R.string.common_done))
-          }
-        },
-      ) { paddingValues ->
-        Column(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(paddingValues)
-              .padding(horizontal = dimens.setupHorizontalPadding),
-        ) {
-          prompt(Modifier.padding(top = 16.dp, bottom = 8.dp))
+    )
+  }
+}
 
-          LanguageAssetManagerScreen(
-            context = context,
-            languageStateManager = languageStateManager,
-            languageMetadataManager = languageMetadataManager,
-            settingsManager = settingsManager,
-            downloadManager = downloadManager,
-          )
-        }
-      }
-
-    LayoutDensity.Compact ->
-      Scaffold(
-        topBar = {
-          TopAppBar(
-            title = {
-              Text(
-                stringResource(R.string.nolang_title),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            },
-            actions = {
-              TextButton(onClick = onDone, enabled = state.hasLanguages) {
-                Text(stringResource(R.string.common_done))
-              }
-              settingsButton()
-            },
-            expandedHeight = 40.dp,
-          )
-        },
-      ) { paddingValues ->
-        Column(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(paddingValues)
-              .padding(horizontal = dimens.setupHorizontalPadding),
-        ) {
-          LanguageAssetManagerScreen(
-            context = context,
-            languageStateManager = languageStateManager,
-            languageMetadataManager = languageMetadataManager,
-            settingsManager = settingsManager,
-            downloadManager = downloadManager,
-            listHeader = { prompt(Modifier.fillMaxWidth().padding(vertical = 4.dp)) },
-          )
-        }
-      }
+@Composable
+internal fun LanguageSetupDoneBar(
+  enabled: Boolean,
+  onDone: () -> Unit,
+) {
+  Button(
+    onClick = onDone,
+    enabled = enabled,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(8.dp),
+  ) {
+    Text(stringResource(R.string.common_done))
   }
 }
 
@@ -184,12 +173,12 @@ private fun NoLanguagesScreenPreviewContent() {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val appSettingsFlow = MutableStateFlow(AppSettings())
-  val settingsManager = dev.davidv.translator.SettingsManager(context)
+  val settingsManager = SettingsManager(context)
   val filePathManager = FilePathManager(context, appSettingsFlow)
   val catalogRepository = CatalogRepository.open(context, filePathManager)
   val downloadManager =
     DownloadManager(context, scope, catalogRepository, filePathManager, settingsManager, AdblockManager(filePathManager))
-  val languagesFlow = kotlinx.coroutines.flow.MutableStateFlow<List<Language>>(emptyList())
+  val languagesFlow = MutableStateFlow<List<Language>>(emptyList())
   TranslatorTheme {
     NoLanguagesScreen(
       settingsManager = settingsManager,

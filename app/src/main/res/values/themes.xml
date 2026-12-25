@@ -4,8 +4,8 @@
     <style name="Theme.Translator" parent="android:Theme.Material.Light.NoActionBar">
         <!-- Disable window enter/exit animations -->
         <item name="android:windowAnimationStyle">@null</item>
-        <!-- Set window background to match Material3 surface color -->
-        <item name="android:windowBackground">?attr/colorSurface</item>
+        <!-- Set window background to match the app's light/dark background -->
+        <item name="android:windowBackground">@color/window_background</item>
         <!-- Ensure no window enter/exit transitions -->
         <item name="android:windowEnterTransition">@null</item>
         <item name="android:windowExitTransition">@null</item>
