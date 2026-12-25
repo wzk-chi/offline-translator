@@ -25,10 +25,6 @@ jobs:
           - abi: armeabi-v7a
             label: armv7
             task: assembleRelease
-    # Manual runs only need the arm64 debug APK. Excluding the whole armv7 job
-    # here, instead of single steps, also keeps two jobs from building and
-    # pushing the same image at once.
-    if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -49,6 +45,10 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Pull or build image
+      # Manual runs only need the arm64 debug APK. This step needs the same
+      # condition as the build and upload steps below: without it the armv7 job
+      # builds the image alongside the arm64 job and both push the same image.
+      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       run: |
         TAG=${{ steps.img.outputs.tag }}
         if ! docker pull "$TAG" 2>/dev/null; then
@@ -58,6 +58,7 @@ jobs:
         fi
 
     - name: Build ${{ matrix.label }}
+      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       run: |
         docker run --rm \
           -v ${{ github.workspace }}:/build/build/dev.davidv.translator/ \
@@ -66,6 +67,7 @@ jobs:
           ./gradlew ${{ matrix.task }} -PtargetAbi=${{ matrix.abi }}
 
     - name: Upload APK artifacts
+      if: github.event_name != 'workflow_dispatch' || matrix.abi == 'arm64-v8a'
       uses: actions/upload-artifact@v4
       with:
         name: apk-${{ matrix.label }}
