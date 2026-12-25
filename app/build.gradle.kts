@@ -55,6 +55,9 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
+      // Self-use CI builds: sign release with the debug key so artifacts install
+      // and can be swapped with debug builds without uninstalling.
+      signingConfig = signingConfigs.getByName("debug")
       // when building in F-Droid CI, the `cargo` binary is not in path
       // so there's a prebuild step to modify this file and replace "cargo"
       // with the full path to cargo (/home/vagrant/.cargo/bin/..)
