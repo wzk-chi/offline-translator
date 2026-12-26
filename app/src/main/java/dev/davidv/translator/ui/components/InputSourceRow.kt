@@ -46,6 +46,7 @@ private class InputSource(
   val iconRes: Int,
   val label: String,
   val onClick: () -> Unit,
+  val active: Boolean = false,
 )
 
 // Screen (experimental, gated), voice, camera, photos and documents, in the
@@ -55,6 +56,7 @@ private fun rememberInputSources(
   input: String,
   from: Language,
   onMessage: (TranslatorMessage) -> Unit,
+  voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
@@ -62,7 +64,7 @@ private fun rememberInputSources(
   includeVoice: Boolean = true,
 ): List<InputSource> {
   val context = LocalContext.current
-  val speechInput = if (includeVoice) rememberSpeechInput(input = input, from = from, onMessage = onMessage) else null
+  val voiceButton = if (includeVoice) rememberVoiceInputButton(voiceInput, input, from, onMessage) else null
   val screen =
     InputSource(
       iconRes = R.drawable.videocam,
@@ -76,8 +78,13 @@ private fun rememberInputSources(
       },
     ).takeIf { screenTranslateEnabled }
   val voice =
-    speechInput?.let {
-      InputSource(iconRes = R.drawable.mic, label = stringResource(R.string.a11y_voice_input), onClick = it)
+    voiceButton?.let {
+      InputSource(
+        iconRes = if (it.listening) R.drawable.stop else R.drawable.mic,
+        label = stringResource(if (it.listening) R.string.a11y_voice_input_stop else R.string.a11y_voice_input),
+        onClick = it.onClick,
+        active = it.listening,
+      )
     }
   return listOfNotNull(
     screen,
@@ -96,6 +103,7 @@ fun InputSourceRow(
   input: String,
   from: Language,
   onMessage: (TranslatorMessage) -> Unit,
+  voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
@@ -103,7 +111,7 @@ fun InputSourceRow(
   modifier: Modifier = Modifier,
 ) {
   val sources =
-    rememberInputSources(input, from, onMessage, actions, onCameraClick, screenTranslateEnabled, isAutoSource)
+    rememberInputSources(input, from, onMessage, voiceInput, actions, onCameraClick, screenTranslateEnabled, isAutoSource)
 
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -114,6 +122,7 @@ fun InputSourceRow(
       ActionPillButton(
         iconRes = source.iconRes,
         contentDescription = source.label,
+        active = source.active,
         onClick = source.onClick,
       )
     }
@@ -127,6 +136,7 @@ fun InputSourceMenu(
   input: String,
   from: Language,
   onMessage: (TranslatorMessage) -> Unit,
+  voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
@@ -134,13 +144,14 @@ fun InputSourceMenu(
   includeVoice: Boolean = true,
 ) {
   val sources =
-    rememberInputSources(input, from, onMessage, actions, onCameraClick, screenTranslateEnabled, isAutoSource, includeVoice)
+    rememberInputSources(input, from, onMessage, voiceInput, actions, onCameraClick, screenTranslateEnabled, isAutoSource, includeVoice)
   var expanded by remember { mutableStateOf(false) }
 
   Box {
     ToolIconButton(
       iconRes = R.drawable.more_vert,
       contentDescription = stringResource(R.string.a11y_input_sources),
+      active = sources.any { it.active },
       onClick = { expanded = true },
     )
     DropdownMenu(

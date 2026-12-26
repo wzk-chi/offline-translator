@@ -44,4 +44,17 @@ class LanguageDetector(
         ),
       )
     }
+
+  suspend fun mayBeWrittenIn(
+    language: Language,
+    text: String,
+  ): Boolean = withContext(Dispatchers.IO) { nativeLanguageRuntime.mayBeWrittenIn(language, text) }
+
+  suspend fun detectHtmlLanguage(
+    html: String,
+    availableLanguages: List<Language>,
+  ): Language? {
+    val text = withContext(Dispatchers.IO) { nativeLanguageRuntime.translatableText(html) }
+    return detectLanguageRobust(text, null, availableLanguages)
+  }
 }

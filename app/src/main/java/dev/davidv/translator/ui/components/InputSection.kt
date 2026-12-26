@@ -40,6 +40,7 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.R
 import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.localizedName
+import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 
@@ -72,10 +73,12 @@ fun InputSection(
   onSpeakInput: (String, Language) -> Unit,
   onStopAudio: () -> Unit,
   showSourceRow: Boolean,
+  voiceInput: VoiceInput,
   sourceActions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
   isAutoSource: Boolean,
+  detectedInstalled: Language?,
   detectedSection: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
   header: (@Composable () -> Unit)? = null,
@@ -101,7 +104,12 @@ fun InputSection(
     }
 
   TranslationCard(
-    label = from.localizedName(),
+    label =
+      if (isAutoSource && detectedInstalled == null) {
+        stringResource(R.string.langsel_auto)
+      } else {
+        from.localizedName()
+      },
     labelContent = header,
     modifier = modifier,
     tools = {
@@ -169,6 +177,7 @@ fun InputSection(
           input = input,
           from = from,
           onMessage = onMessage,
+          voiceInput = voiceInput,
           actions = sourceActions,
           onCameraClick = onCameraClick,
           screenTranslateEnabled = screenTranslateEnabled,
@@ -184,6 +193,7 @@ fun InputSection(
             input = input,
             from = from,
             onMessage = onMessage,
+            voiceInput = voiceInput,
             actions = sourceActions,
             onCameraClick = onCameraClick,
             screenTranslateEnabled = screenTranslateEnabled,
@@ -229,7 +239,13 @@ fun InputSection(
                 onMessage(TranslatorMessage.DictionaryLookup(word, from))
               }
             },
-            placeholder = stringResource(R.string.main_input_placeholder),
+            placeholder =
+              stringResource(
+                when (voiceInput.state) {
+                  DictationState.Listening -> R.string.dictation_listening
+                  DictationState.Idle, DictationState.Finishing -> R.string.main_input_placeholder
+                },
+              ),
             modifier = Modifier.fillMaxWidth(),
             textStyle = inputTextStyle,
             focusController = focusController,

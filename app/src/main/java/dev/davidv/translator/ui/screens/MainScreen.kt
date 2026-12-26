@@ -117,12 +117,14 @@ import dev.davidv.translator.ui.components.StyledTextFieldFocusController
 import dev.davidv.translator.ui.components.TargetTabsHeader
 import dev.davidv.translator.ui.components.ToolIconButton
 import dev.davidv.translator.ui.components.TranslationField
+import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.components.ZoomableImageViewer
 import dev.davidv.translator.ui.components.rememberImageSourceActions
 import dev.davidv.translator.ui.components.wordAt
 import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
+import dev.davidv.translator.ui.theme.LocalAppSurfaces
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
@@ -137,6 +139,7 @@ fun MainScreen(
   inputTransliteration: String?,
   output: TranslatedText?,
   from: Language,
+  inputLanguage: Language = from,
   to: Language,
   targetTabs: List<Language> = listOf(to),
   detectedLanguage: Language?,
@@ -173,6 +176,7 @@ fun MainScreen(
   onTtsVoiceSelected: (String, String) -> Unit = { _, _ -> },
   onSpeakInput: (String, Language) -> Unit = { _, _ -> },
   onSpeakOutput: (String, Language) -> Unit = { _, _ -> },
+  voiceInput: VoiceInput = VoiceInput.NONE,
   launchMode: LaunchMode,
   pendingSharedImage: Flow<android.net.Uri>? = null,
   isAutoSource: Boolean = false,
@@ -183,7 +187,7 @@ fun MainScreen(
   var outputTapMode by remember(home?.side, to.code) { mutableStateOf(OutputTapMode.None) }
   var inputDictMode by remember(home?.side, from.code) { mutableStateOf(false) }
   val hasAnyAlternatives = output?.alternatives?.isNotEmpty() == true
-  val hasSourceDictionary = languageState.availabilityFor(from)?.dictionaryFiles == true
+  val hasSourceDictionary = languageState.availabilityFor(inputLanguage)?.dictionaryFiles == true
   val hasTargetDictionary = languageState.availabilityFor(to)?.dictionaryFiles == true
   val canInputDict = hasSourceDictionary && input.isNotBlank()
   // A mode whose toggle is no longer offered would strand as an invisible tap
@@ -297,6 +301,7 @@ fun MainScreen(
       input = home?.lowerText ?: input,
       from = baseFrom,
       onMessage = onMessage,
+      voiceInput = voiceInput,
       actions = sourceActions,
       onCameraClick = openCamera,
       screenTranslateEnabled = settings.experimentalScreenTranslate,
@@ -315,7 +320,7 @@ fun MainScreen(
 
   Scaffold(
     modifier = Modifier.semantics { contentDescription = mainScreenDescription },
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = LocalAppSurfaces.current.screen,
     floatingActionButton = {
       when (launchMode) {
         LaunchMode.Normal -> {
@@ -552,11 +557,11 @@ fun MainScreen(
               val inputPanel: @Composable (Modifier, Boolean) -> Unit = { paneModifier, upper ->
                 val isOtherAudioActive = speech.target.let { it != null && it != SpeechTarget.INPUT }
                 val canSpeakInput =
-                  input.isNotBlank() && languageState.availabilityFor(from)?.ttsFiles == true && (!isOtherAudioActive || home != null)
+                  input.isNotBlank() && languageState.availabilityFor(inputLanguage)?.ttsFiles == true && (!isOtherAudioActive || home != null)
                 InputSection(
                   input = input,
                   inputTransliteration = inputTransliteration,
-                  from = from,
+                  from = if (upper) from else inputLanguage,
                   onMessage = inputMessage,
                   focusController = inputFocusController,
                   fontFactor = settings.fontFactor,
@@ -575,10 +580,12 @@ fun MainScreen(
                   onSpeakInput = onSpeakInput,
                   onStopAudio = onStopAudio,
                   showSourceRow = launchMode == LaunchMode.Normal && home == null,
+                  voiceInput = voiceInput,
                   sourceActions = sourceActions,
                   onCameraClick = openCamera,
                   screenTranslateEnabled = settings.experimentalScreenTranslate,
                   isAutoSource = isAutoSource && !upper,
+                  detectedInstalled = detectedInstalled,
                   detectedSection = detectedLanguageSection.takeUnless { upper },
                   modifier = paneModifier.testTag("export-section:Input"),
                   header = if (home != null) { { panelHeader(upper, false, from) } } else null,

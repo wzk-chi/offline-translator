@@ -29,23 +29,31 @@ android {
 
   sourceSets {
     getByName("main") {
-      aidl.srcDir("src/main/aidl")
       java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
-    }
-    getByName("androidTest") {
-      assets {
-        srcDirs("src/androidTest/assets")
-      }
     }
   }
   defaultConfig {
     applicationId = "com.wzk.translator"
     minSdk = 23
     targetSdk = 36
-    versionCode = 32
-    versionName = "0.8.7"
+    versionCode = 34
+    versionName = "0.9.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  flavorDimensions += "accessibility"
+  productFlavors {
+    create("full") {
+      dimension = "accessibility"
+      buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "true")
+    }
+    // Play Protect refuses sideloaded installs of apps declaring an accessibility service, with no
+    // way to override, so GitHub also ships this build without it.
+    create("noAccessibility") {
+      dimension = "accessibility"
+      buildConfigField("boolean", "HAS_ACCESSIBILITY_SERVICE", "false")
+    }
   }
 
   splits {
@@ -80,14 +88,8 @@ android {
       // When CI supplies a fixed keystore, use it for both debug and release so
       // subsequent CI builds can always overwrite existing installs in place.
       signingConfig = signingConfigs.findByName("ciSigning")
-      // when building in F-Droid CI, the `cargo` binary is not in path
-      // so there's a prebuild step to modify this file and replace "cargo"
-      // with the full path to cargo (/home/vagrant/.cargo/bin/..)
-      // however, modifying this file leaves the repo in a dirty state
-      // which means that the revision in `META-INF/version-control-info.textproto`
-      // does not match with the _actual_ commit.
-      // Disabling this until I figure out how to put `cargo` in PATH
-      // in F-Droid CI
+      // The embedded VCS revision would make the APK depend on checkout state (a dirty tree or a
+      // build from a tarball yields a different file), which breaks reproducing F-Droid's build.
       vcsInfo {
         include = false
       }
@@ -103,9 +105,6 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
-  }
-  kotlinOptions {
-    jvmTarget = "11"
   }
   buildFeatures {
     aidl = true
@@ -130,14 +129,24 @@ android {
       checkOnly += "NewApi"
     }
   }
+}
 
-  applicationVariants.all {
-    outputs.all {
-      val output = this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
-      val abi = output.getFilter(com.android.build.OutputFile.ABI)
-      if (abi != null) {
-        output.versionCodeOverride = defaultConfig.versionCode!! * 10 + (abiCodes[abi] ?: 0)
-      }
+kotlin {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    // Resource-type annotations like @StringRes on constructor properties must reach the field and
+    // getter too, so lint checks reads of the property and not only the constructor argument.
+    freeCompilerArgs.add("-Xannotation-default-target=param-property")
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    variant.outputs.forEach { output ->
+      val abi =
+        output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier
+          ?: return@forEach
+      output.versionCode.set(android.defaultConfig.versionCode!! * 10 + abiCodes.getValue(abi))
     }
   }
 }
@@ -145,29 +154,12 @@ android {
 val bindingsRootDir = file("src/main/bindings")
 val bindingsBindgenRootDir = file("bindings-bindgen")
 val jniLibsRootDir = file("src/main/jniLibs")
-val androidSdkRoot =
-  System.getenv("ANDROID_SDK_ROOT")
-    ?: System.getenv("ANDROID_HOME")
-    ?: throw GradleException("ANDROID_SDK_ROOT or ANDROID_HOME must be set")
-val ndk = "$androidSdkRoot/ndk/28.0.13004108"
+val ndk = android.ndkDirectory.absolutePath
 val bindingsAndroidApi = 23
 
 fun jniLibAbiDir(abi: String) = File(jniLibsRootDir, abi)
 
-fun cmakePathRemapFlags(): String =
-  listOf(
-    "-ffile-prefix-map=${rootProject.projectDir.absolutePath}=.",
-    "-fdebug-prefix-map=${rootProject.projectDir.absolutePath}=.",
-  ).joinToString(" ")
-
-fun cargoEncodedRustflags(abi: String? = null): String {
-  val base =
-    listOf(
-      "--remap-path-prefix=${rootProject.projectDir.absolutePath}=.",
-      "--remap-path-prefix=/home/vagrant/.cargo=/",
-      "--remap-path-prefix=/usr/local/cargo=/",
-    )
-  if (abi == null) return base.joinToString("\u001f")
+fun cargoEncodedRustflags(abi: String): String {
   val rtArch =
     when (abi) {
       "arm64-v8a" -> "aarch64-android"
@@ -177,19 +169,22 @@ fun cargoEncodedRustflags(abi: String? = null): String {
       else -> error("Unknown abi $abi")
     }
   val rtLib = "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/19/lib/linux/libclang_rt.builtins-$rtArch.a"
-  return (
-    base +
-      listOf(
-        "-C",
-        "link-arg=-Wl,--threads=1",
-        "-C",
-        "link-arg=-Wl,--sort-section=name",
-        "-C",
-        "link-arg=-Wl,--sort-common",
-        "-C",
-        "link-arg=$rtLib",
-      )
-  ).joinToString("\u001f")
+  // rustc's armv7 Android target predates the NDK making NEON mandatory, so the C++ half of the
+  // library already needs it and only Rust has to be told.
+  val targetFeatures = if (abi == "armeabi-v7a") listOf("-C", "target-feature=+neon") else emptyList()
+  return listOf(
+    "--remap-path-prefix=${rootProject.projectDir.absolutePath}=.",
+    "--remap-path-prefix=/home/vagrant/.cargo=/",
+    "--remap-path-prefix=/usr/local/cargo=/",
+    "-C",
+    "link-arg=-Wl,--threads=1",
+    "-C",
+    "link-arg=-Wl,--sort-section=name",
+    "-C",
+    "link-arg=-Wl,--sort-common",
+    "-C",
+    "link-arg=$rtLib",
+  ).plus(targetFeatures).joinToString("\u001f")
 }
 
 val abiToTaskSuffix =
@@ -200,108 +195,103 @@ val abiToTaskSuffix =
     "x86" to "X86",
   )
 
-val abiToCargoTarget =
-  mapOf(
-    "arm64-v8a" to "arm64-v8a",
-    "armeabi-v7a" to "armeabi-v7a",
-    "x86_64" to "x86_64",
-    "x86" to "x86",
-  )
-
 val cargoProfileName = project.findProperty("cargoProfile")?.toString() ?: "release"
 require(cargoProfileName == "release" || cargoProfileName == "debug") {
   "cargoProfile must be 'release' or 'debug', got '$cargoProfileName'"
 }
 val cargoProfileArgs = if (cargoProfileName == "release") listOf("--release") else emptyList()
 
-val abiToBindingsTask =
-  abiToCargoTarget.mapValues { (abi, cargoTarget) ->
-    val taskSuffix = abiToTaskSuffix.getValue(abi)
-    tasks.register("buildBindings$taskSuffix") {
-      group = "build"
-      description = "Build Rust bindings library for $abi"
-      inputs.file(bindingsRootDir.resolve("Cargo.toml"))
-      inputs.file(bindingsRootDir.resolve("Cargo.lock"))
-      inputs.file(bindingsRootDir.resolve(".cargo/config.toml"))
-      inputs.dir(bindingsRootDir.resolve("src"))
+fun registerCargoNdkTask(
+  name: String,
+  description: String,
+  crateDir: File,
+  abi: String,
+  outputLibs: List<String>,
+) = tasks.register<Exec>(name) {
+  group = "build"
+  this.description = description
+  inputs.file(crateDir.resolve("Cargo.toml"))
+  inputs.file(crateDir.resolve("Cargo.lock"))
+  inputs.file(crateDir.resolve(".cargo/config.toml"))
+  inputs.dir(crateDir.resolve("src"))
 
-      // Local-dev convenience: auto-discover any `path = "..."`
-      // dependency in Cargo.toml and watch its `src/` so editing the
-      // path-deped crate (typically translator-rs in a sibling
-      // checkout) invalidates this task without a manual cache-bust.
-      // CI uses git deps — the parsed paths don't exist there, so the
-      // inputs.dir calls are skipped and behaviour is unchanged.
-      val cargoTomlText = bindingsRootDir.resolve("Cargo.toml").readText()
-      // Matches both `path = "..."` (own-line dep) and the inline
-      // `name = { path = "..." }` form used by [patch] overrides; the
-      // leading anchor still skips commented-out lines.
-      val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
-      pathDepRegex.findAll(cargoTomlText).forEach { match ->
-        val raw = match.groupValues[1]
-        val resolved =
-          if (File(raw).isAbsolute) File(raw) else bindingsRootDir.resolve(raw).normalize()
-        val srcDir = resolved.resolve("src")
-        if (srcDir.exists()) {
-          inputs.dir(srcDir)
-          val depCargo = resolved.resolve("Cargo.toml")
-          if (depCargo.exists()) inputs.file(depCargo)
-        }
-        resolved.resolve("crates").listFiles()?.forEach { crate ->
-          val crateSrc = crate.resolve("src")
-          if (crateSrc.exists()) {
-            inputs.dir(crateSrc)
-            val crateCargo = crate.resolve("Cargo.toml")
-            if (crateCargo.exists()) inputs.file(crateCargo)
-          }
-        }
-      }
-      inputs.property("cargoTarget", cargoTarget)
-      inputs.property("androidApi", bindingsAndroidApi)
-      inputs.property("androidNdkRoot", ndk)
-      inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
-      inputs.property("cargoProfile", cargoProfileName)
-      outputs.file(File(jniLibAbiDir(abi), "libbindings.so"))
-      outputs.file(File(jniLibAbiDir(abi), "libc++_shared.so"))
-
-      doLast {
-        exec {
-          workingDir = bindingsRootDir
-          environment("ANDROID_NDK_ROOT", ndk)
-          environment("ANDROID_NDK_HOME", ndk)
-          environment("CARGO_ENCODED_RUSTFLAGS", cargoEncodedRustflags(abi))
-          // CMake cross-compile contract for slimt-sys: parent build owns
-          // toolchain selection, the -sys crate just forwards these.
-          environment(
-            "CMAKE_TOOLCHAIN_FILE",
-            File(ndk, "build/cmake/android.toolchain.cmake").absolutePath,
-          )
-          environment("ANDROID_ABI", abi)
-          environment("ANDROID_PLATFORM", "android-$bindingsAndroidApi")
-          environment("CMAKE_GENERATOR", "Ninja")
-          commandLine(
-            "cargo",
-            "ndk",
-            "build",
-            "--lib",
-            "--target",
-            cargoTarget,
-            *cargoProfileArgs.toTypedArray(),
-            "--platform",
-            bindingsAndroidApi.toString(),
-            "--link-libcxx-shared",
-            "--output-dir",
-            "../jniLibs",
-          )
-        }
+  // Local-dev convenience: auto-discover any `path = "..."`
+  // dependency in Cargo.toml and watch its `src/` so editing the
+  // path-deped crate (typically translator-rs in a sibling
+  // checkout) invalidates this task without a manual cache-bust.
+  // CI uses git deps — the parsed paths don't exist there, so the
+  // inputs.dir calls are skipped and behaviour is unchanged.
+  val cargoTomlText = crateDir.resolve("Cargo.toml").readText()
+  // Matches both `path = "..."` (own-line dep) and the inline
+  // `name = { path = "..." }` form used by [patch] overrides; the
+  // leading anchor still skips commented-out lines.
+  val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
+  pathDepRegex.findAll(cargoTomlText).forEach { match ->
+    val raw = match.groupValues[1]
+    val resolved =
+      if (File(raw).isAbsolute) File(raw) else crateDir.resolve(raw).normalize()
+    val srcDir = resolved.resolve("src")
+    if (srcDir.exists()) {
+      inputs.dir(srcDir)
+      val depCargo = resolved.resolve("Cargo.toml")
+      if (depCargo.exists()) inputs.file(depCargo)
+    }
+    resolved.resolve("crates").listFiles()?.forEach { crate ->
+      val crateSrc = crate.resolve("src")
+      if (crateSrc.exists()) {
+        inputs.dir(crateSrc)
+        val crateCargo = crate.resolve("Cargo.toml")
+        if (crateCargo.exists()) inputs.file(crateCargo)
       }
     }
   }
+  val rustflags = cargoEncodedRustflags(abi)
+  inputs.property("abi", abi)
+  inputs.property("androidApi", bindingsAndroidApi)
+  inputs.property("androidNdkRoot", ndk)
+  inputs.property("cargoEncodedRustflags", rustflags)
+  inputs.property("cargoProfile", cargoProfileName)
+  outputLibs.forEach { outputs.file(File(jniLibAbiDir(abi), it)) }
 
-tasks.register("buildBindingsAll") {
-  group = "build"
-  description = "Build Rust bindings library for all architectures"
-  dependsOn(abiToBindingsTask.values.toList())
+  workingDir = crateDir
+  environment("ANDROID_NDK_ROOT", ndk)
+  environment("ANDROID_NDK_HOME", ndk)
+  environment("CARGO_ENCODED_RUSTFLAGS", rustflags)
+  // CMake cross-compile contract for slimt-sys: parent build owns
+  // toolchain selection, the -sys crate just forwards these.
+  environment(
+    "CMAKE_TOOLCHAIN_FILE",
+    File(ndk, "build/cmake/android.toolchain.cmake").absolutePath,
+  )
+  environment("ANDROID_ABI", abi)
+  environment("ANDROID_PLATFORM", "android-$bindingsAndroidApi")
+  environment("CMAKE_GENERATOR", "Ninja")
+  commandLine(
+    "cargo",
+    "ndk",
+    "build",
+    "--lib",
+    "--target",
+    abi,
+    *cargoProfileArgs.toTypedArray(),
+    "--platform",
+    bindingsAndroidApi.toString(),
+    "--link-libcxx-shared",
+    "--output-dir",
+    "../jniLibs",
+  )
 }
+
+val abiToBindingsTask =
+  abiToTaskSuffix.mapValues { (abi, taskSuffix) ->
+    registerCargoNdkTask(
+      "buildBindings$taskSuffix",
+      "Build Rust bindings library for $abi",
+      bindingsRootDir,
+      abi,
+      listOf("libbindings.so", "libc++_shared.so"),
+    )
+  }
 
 // Separate cdylib for the on-device ONNX->MNN migration converter. It links the
 // MNN converter (full protobuf), which cannot share a binary with slimt's
@@ -309,82 +299,17 @@ tasks.register("buildBindingsAll") {
 val converterRootDir = file("src/main/model-converter")
 
 val abiToConverterTask =
-  abiToCargoTarget.mapValues { (abi, cargoTarget) ->
-    val taskSuffix = abiToTaskSuffix.getValue(abi)
-    tasks.register("buildModelConverter$taskSuffix") {
-      group = "build"
-      description = "Build the ONNX->MNN converter library for $abi"
-      inputs.file(converterRootDir.resolve("Cargo.toml"))
-      inputs.file(converterRootDir.resolve(".cargo/config.toml"))
-      inputs.dir(converterRootDir.resolve("src"))
-
-      val cargoTomlText = converterRootDir.resolve("Cargo.toml").readText()
-      val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
-      pathDepRegex.findAll(cargoTomlText).forEach { match ->
-        val raw = match.groupValues[1]
-        val resolved =
-          if (File(raw).isAbsolute) File(raw) else converterRootDir.resolve(raw).normalize()
-        val srcDir = resolved.resolve("src")
-        if (srcDir.exists()) {
-          inputs.dir(srcDir)
-          val depCargo = resolved.resolve("Cargo.toml")
-          if (depCargo.exists()) inputs.file(depCargo)
-        }
-        resolved.resolve("crates").listFiles()?.forEach { crate ->
-          val crateSrc = crate.resolve("src")
-          if (crateSrc.exists()) {
-            inputs.dir(crateSrc)
-            val crateCargo = crate.resolve("Cargo.toml")
-            if (crateCargo.exists()) inputs.file(crateCargo)
-          }
-        }
-      }
-      inputs.property("cargoTarget", cargoTarget)
-      inputs.property("androidApi", bindingsAndroidApi)
-      inputs.property("androidNdkRoot", ndk)
-      inputs.property("cargoEncodedRustflags", cargoEncodedRustflags(abi))
-      inputs.property("cargoProfile", cargoProfileName)
+  abiToTaskSuffix.mapValues { (abi, taskSuffix) ->
+    registerCargoNdkTask(
+      "buildModelConverter$taskSuffix",
+      "Build the ONNX->MNN converter library for $abi",
+      converterRootDir,
+      abi,
       // libc++_shared.so is produced/owned by the bindings task; this task only
       // owns its own .so to avoid overlapping gradle outputs.
-      outputs.file(File(jniLibAbiDir(abi), "libmodel_converter.so"))
-
-      doLast {
-        exec {
-          workingDir = converterRootDir
-          environment("ANDROID_NDK_ROOT", ndk)
-          environment("ANDROID_NDK_HOME", ndk)
-          environment("CARGO_ENCODED_RUSTFLAGS", cargoEncodedRustflags(abi))
-          environment(
-            "CMAKE_TOOLCHAIN_FILE",
-            File(ndk, "build/cmake/android.toolchain.cmake").absolutePath,
-          )
-          environment("ANDROID_ABI", abi)
-          environment("ANDROID_PLATFORM", "android-$bindingsAndroidApi")
-          environment("CMAKE_GENERATOR", "Ninja")
-          commandLine(
-            "cargo",
-            "ndk",
-            "build",
-            "--lib",
-            "--target",
-            cargoTarget,
-            *cargoProfileArgs.toTypedArray(),
-            "--platform",
-            bindingsAndroidApi.toString(),
-            "--link-libcxx-shared",
-            "--output-dir",
-            "../jniLibs",
-          )
-        }
-      }
-    }
+      listOf("libmodel_converter.so"),
+    )
   }
-
-tasks.register("buildModelConverterAll") {
-  group = "build"
-  description = "Build the ONNX->MNN converter library for all architectures"
-  dependsOn(abiToConverterTask.values.toList())
-}
 
 val targetAbi = project.findProperty("targetAbi")?.toString()
 val selectedAbis =
@@ -442,6 +367,9 @@ val generateUniffiBindings =
       generatedBindingsDir.get().asFile.absolutePath,
       "--no-format",
       "--metadata-no-deps",
+      // Without the dependencies' metadata only our own crate would pick this up.
+      "--config",
+      bindingsRootDir.resolve("uniffi.toml").absolutePath,
     )
   }
 
@@ -473,6 +401,7 @@ if (skipModelConverter) {
 
 dependencies {
 
+  compileOnly(project(":system-stubs"))
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -488,19 +417,17 @@ dependencies {
   implementation(libs.material)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.exifinterface)
-  implementation(libs.androidx.uiautomator)
   testImplementation(libs.junit)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.androidx.uiautomator)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.ui.test.junit4)
   debugImplementation(libs.androidx.ui.tooling)
   debugImplementation(libs.androidx.ui.test.manifest)
   implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.kotlinx.coroutines.core)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.kotlinx.serialization.json.v162)
   implementation("com.github.yalantis:ucrop:2.2.11")
   implementation("net.java.dev.jna:jna:5.14.0@aar")
   implementation(libs.androidx.camera.core)
@@ -512,7 +439,6 @@ dependencies {
 
 ktlint {
   android.set(true)
-  ignoreFailures.set(false)
   reporters {
     reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
     reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.CHECKSTYLE)
@@ -523,10 +449,8 @@ ktlint {
 }
 
 detekt {
-  toolVersion = "1.23.4"
   config.setFrom(file("$projectDir/detekt-config.yml"))
   buildUponDefaultConfig = true
-  allRules = false
 }
 
 tasks.register<io.gitlab.arturbosch.detekt.Detekt>("detektHardcodedStrings") {
@@ -543,16 +467,4 @@ tasks.register<io.gitlab.arturbosch.detekt.Detekt>("detektHardcodedStrings") {
     sarif.required.set(false)
     md.required.set(false)
   }
-}
-
-tasks.register("lintAll") {
-  dependsOn("ktlintCheck", "detekt", "detektHardcodedStrings")
-  description = "Run all lint checks (ktlint and detekt)"
-  group = "verification"
-}
-
-tasks.register("formatAll") {
-  dependsOn("ktlintFormat")
-  description = "Format all code using ktlint"
-  group = "formatting"
 }

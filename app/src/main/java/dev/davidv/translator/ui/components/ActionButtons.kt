@@ -54,7 +54,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import dev.davidv.translator.Language
 import dev.davidv.translator.R
 import dev.davidv.translator.ReadingOrder
 import dev.davidv.translator.TranslatorMessage
@@ -171,25 +170,8 @@ private fun ClipboardManager.clipboardHasText(): Boolean {
     description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
 }
 
-// Null when no speech recognizer is installed. The launcher lives with the
-// caller rather than with whatever renders the voice entry, because an overflow
-// menu disposes its items on close and the result would be dropped.
-@Composable
-fun rememberSpeechInput(
-  input: String,
-  from: Language,
-  onMessage: (TranslatorMessage) -> Unit,
-): (() -> Unit)? {
-  val recognize =
-    rememberSpeechRecognition { spoken ->
-      if (!spoken.isNullOrBlank()) {
-        val appended = if (input.isBlank()) spoken else "${input.trimEnd()} $spoken"
-        onMessage(TranslatorMessage.TextInput(appended))
-      }
-    }
-  return recognize?.let { launch -> { launch(from.code) } }
-}
-
+// Null when no speech recognizer is installed. Kept for the conversation home's
+// push-to-talk button, which uses the system recognizer rather than TinyASR.
 @Composable
 internal fun rememberSpeechRecognition(onResult: (String?) -> Unit): ((String) -> Unit)? {
   val context = LocalContext.current
@@ -233,6 +215,7 @@ fun ActionPillButton(
   showBackdrop: Boolean = false,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  active: Boolean = false,
   onClick: () -> Unit,
 ) {
   if (showBackdrop) {
@@ -263,10 +246,10 @@ fun ActionPillButton(
         painterResource(id = iconRes),
         contentDescription = contentDescription,
         tint =
-          if (enabled) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-          } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+          when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+            active -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
           },
       )
     }

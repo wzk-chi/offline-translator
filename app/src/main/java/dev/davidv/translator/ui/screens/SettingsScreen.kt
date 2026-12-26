@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,10 +77,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.AppSettings
 import dev.davidv.translator.BackgroundMode
+import dev.davidv.translator.BuildConfig
 import dev.davidv.translator.CatalogRepository
 import dev.davidv.translator.DownloadStatus
 import dev.davidv.translator.FilePathManager
 import dev.davidv.translator.HttpServerBindMode
+import dev.davidv.translator.InferenceThreads
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageCatalog
 import dev.davidv.translator.PermissionHelper
@@ -87,6 +90,7 @@ import dev.davidv.translator.R
 import dev.davidv.translator.ReadonlyModalOutputAlignment
 import dev.davidv.translator.ReadonlyPopupSize
 import dev.davidv.translator.Script
+import dev.davidv.translator.StoredSource
 import dev.davidv.translator.accessibilityOverlay.isAccessibilityServiceOffered
 import dev.davidv.translator.accessibilityOverlay.setAccessibilityServiceOffered
 import dev.davidv.translator.inFlightProgress
@@ -95,18 +99,156 @@ import dev.davidv.translator.languageNameComparator
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.components.AppCard
+import dev.davidv.translator.ui.theme.LocalAppSurfaces
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.bindings.CatalogException
+import uniffi.bindings.CpuCores
+import uniffi.bindings.InferenceCpuProbe
 import kotlin.math.roundToInt
+
+private sealed interface CpuProbeState {
+  data object NotRun : CpuProbeState
+
+  data object Running : CpuProbeState
+
+  data class Done(
+    val probe: InferenceCpuProbe,
+  ) : CpuProbeState
+
+  data class Failed(
+    val reason: String,
+  ) : CpuProbeState
+}
+
+// Measured on demand rather than on opening settings: it saturates the
+// performance cores for a fraction of a second.
+@Composable
+private fun CpuProbeRow(
+  catalog: LanguageCatalog,
+  inferenceThreads: InferenceThreads,
+) {
+  var state by remember(inferenceThreads) { mutableStateOf<CpuProbeState>(CpuProbeState.NotRun) }
+  val scope = rememberCoroutineScope()
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text =
+        when (val current = state) {
+          CpuProbeState.NotRun -> stringResource(R.string.settings_cpu_probe)
+          CpuProbeState.Running -> stringResource(R.string.settings_cpu_probe_running)
+          is CpuProbeState.Failed -> stringResource(R.string.settings_cpu_probe_failed, current.reason)
+          is CpuProbeState.Done ->
+            when (val probe = current.probe) {
+              is InferenceCpuProbe.Measured ->
+                stringResource(R.string.settings_cpu_probe_result, probe.gigaMacsPerSecond.roundToInt())
+              InferenceCpuProbe.NoDotProduct -> stringResource(R.string.settings_cpu_probe_no_dot_product)
+              InferenceCpuProbe.OtherArchitecture -> stringResource(R.string.settings_cpu_probe_other_architecture)
+            }
+        },
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f).padding(end = 8.dp),
+    )
+    TextButton(
+      enabled = state != CpuProbeState.Running,
+      onClick = {
+        state = CpuProbeState.Running
+        scope.launch {
+          state =
+            try {
+              CpuProbeState.Done(withContext(Dispatchers.Default) { catalog.probeInferenceCpu() })
+            } catch (e: CatalogException) {
+              CpuProbeState.Failed(e.message ?: e.toString())
+            }
+        }
+      },
+    ) {
+      Text(stringResource(R.string.settings_cpu_probe_run))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InferenceThreadsSetting(
+  settings: AppSettings,
+  catalog: LanguageCatalog,
+  onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+  val cpuCores = remember(catalog) { catalog.cpuCores() }
+  var inferenceThreadsExpanded by remember { mutableStateOf(false) }
+  val inferenceThreadOptions =
+    listOf(InferenceThreads.Auto) + (1..cpuCores.total.toInt()).map { InferenceThreads.Fixed(it) }
+
+  Text(
+    text = stringResource(R.string.settings_inference_threads),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurface,
+  )
+
+  ExposedDropdownMenuBox(
+    expanded = inferenceThreadsExpanded,
+    onExpandedChange = { inferenceThreadsExpanded = it },
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    OutlinedTextField(
+      value = inferenceThreadsLabel(settings.inferenceThreads, cpuCores),
+      onValueChange = {},
+      readOnly = true,
+      trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = inferenceThreadsExpanded) },
+      modifier =
+        Modifier
+          .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+          .fillMaxWidth()
+          .testTag("export-options:settings_inference_threads"),
+      colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+    )
+    ExposedDropdownMenu(
+      expanded = inferenceThreadsExpanded,
+      onDismissRequest = { inferenceThreadsExpanded = false },
+    ) {
+      inferenceThreadOptions.forEach { option ->
+        DropdownMenuItem(
+          text = { Text(inferenceThreadsLabel(option, cpuCores)) },
+          onClick = {
+            onSettingsChange { it.copy(inferenceThreads = option) }
+            inferenceThreadsExpanded = false
+          },
+        )
+      }
+    }
+  }
+
+  CpuProbeRow(catalog = catalog, inferenceThreads = settings.inferenceThreads)
+}
+
+@Composable
+private fun inferenceThreadsLabel(
+  threads: InferenceThreads,
+  cpuCores: CpuCores,
+): String =
+  when (threads) {
+    InferenceThreads.Auto ->
+      stringResource(R.string.settings_inference_threads_auto, cpuCores.performance.toInt(), cpuCores.total.toInt())
+    is InferenceThreads.Fixed -> threads.threads.toString()
+  }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguageDropdown(
   label: String,
-  selectedLanguage: Language?,
+  selectedName: String?,
   availableLanguages: List<Language>,
   onLanguageSelected: (Language) -> Unit,
+  onAutoSelected: (() -> Unit)? = null,
 ) {
   var expanded by remember { mutableStateOf(false) }
   val languagesByDisplayName =
@@ -126,7 +268,7 @@ private fun LanguageDropdown(
     modifier = Modifier.fillMaxWidth(),
   ) {
     OutlinedTextField(
-      value = selectedLanguage?.localizedName() ?: stringResource(R.string.settings_no_languages_available),
+      value = selectedName ?: stringResource(R.string.settings_no_languages_available),
       onValueChange = {},
       readOnly = true,
       trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
@@ -140,6 +282,15 @@ private fun LanguageDropdown(
       expanded = expanded,
       onDismissRequest = { expanded = false },
     ) {
+      if (onAutoSelected != null) {
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.langsel_auto)) },
+          onClick = {
+            onAutoSelected()
+            expanded = false
+          },
+        )
+      }
       languagesByDisplayName.forEach { language ->
         DropdownMenuItem(
           text = { Text(language.localizedName()) },
@@ -256,7 +407,8 @@ fun SettingsScreen(
 ) {
   val context = LocalContext.current
   var showPermissionDialog by remember { mutableStateOf(false) }
-  var accessibilityServiceOffered by remember { mutableStateOf(isAccessibilityServiceOffered(context)) }
+  val accessibilityServiceShipped = BuildConfig.HAS_ACCESSIBILITY_SERVICE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+  var accessibilityServiceOffered by remember { mutableStateOf(accessibilityServiceShipped && isAccessibilityServiceOffered(context)) }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(
@@ -292,7 +444,7 @@ fun SettingsScreen(
       }
     }
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    containerColor = LocalAppSurfaces.current.screen,
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.settings_title)) },
@@ -360,16 +512,21 @@ fun SettingsScreen(
 
           LanguageDropdown(
             label = stringResource(R.string.settings_default_from),
-            selectedLanguage = settings.defaultSourceLanguageCode?.let { catalog.languageByCode(it) },
+            selectedName =
+              when (val source = settings.defaultSource) {
+                StoredSource.Auto -> stringResource(R.string.langsel_auto)
+                is StoredSource.Fixed -> catalog.languageByCode(source.code)?.localizedName()
+              },
             availableLanguages = sourceLanguages,
             onLanguageSelected = { language ->
-              onSettingsChange { it.copy(defaultSourceLanguageCode = language.code) }
+              onSettingsChange { it.copy(defaultSource = StoredSource.Fixed(language.code)) }
             },
+            onAutoSelected = { onSettingsChange { it.copy(defaultSource = StoredSource.Auto) } }.takeUnless { settings.disableCLD },
           )
 
           LanguageDropdown(
             label = stringResource(R.string.settings_default_to),
-            selectedLanguage = catalog.languageByCode(settings.defaultTargetLanguageCode),
+            selectedName = catalog.languageByCode(settings.defaultTargetLanguageCode)?.localizedName(),
             availableLanguages = targetLanguages,
             onLanguageSelected = { language ->
               onDefaultTargetLanguageSelected(language)
@@ -668,7 +825,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
 
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && accessibilityServiceOffered) {
+          if (accessibilityServiceOffered) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -900,6 +1057,8 @@ fun SettingsScreen(
 
           // Expandable content
           if (advancedExpanded) {
+            InferenceThreadsSetting(settings = settings, catalog = catalog, onSettingsChange = onSettingsChange)
+
             // Catalog Index URL
             Text(
               text = stringResource(R.string.settings_catalog_url),
@@ -975,7 +1134,7 @@ fun SettingsScreen(
               )
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (accessibilityServiceShipped) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

@@ -5,6 +5,9 @@
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -29,6 +32,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
 
     <application
@@ -55,9 +59,12 @@
         </provider>
       <!--      android:theme="@style/WideDialogTheme"-->
 
+      <!-- Own task affinity: launchers that add FLAG_ACTIVITY_NEW_TASK would otherwise put the
+           popup into the app's task and bring MainActivity up behind it (#394). -->
       <activity
         android:name=".ProcessTextActivity"
         android:exported="true"
+        android:taskAffinity=""
         android:windowSoftInputMode="adjustResize"
         android:excludeFromRecents="true"
         android:theme="@style/WideDialogTheme">
@@ -109,13 +116,15 @@
           <data android:mimeType="image/*" />
         </intent-filter>
 
-        <!-- via 'share' document: pdf/odt/epub (txt arrives via ProcessTextActivity's text filter) -->
+        <!-- via 'share' document: pdf/odt/epub/srt (txt arrives via ProcessTextActivity's text filter) -->
         <intent-filter>
           <action android:name="android.intent.action.SEND" />
           <category android:name="android.intent.category.DEFAULT" />
           <data android:mimeType="application/pdf" />
           <data android:mimeType="application/vnd.oasis.opendocument.text" />
           <data android:mimeType="application/epub+zip" />
+          <data android:mimeType="application/x-subrip" />
+          <data android:mimeType="text/x-subrip" />
         </intent-filter>
 
       </activity>
@@ -135,6 +144,14 @@
           <data android:scheme="https" />
         </intent-filter>
       </activity-alias>
+
+      <activity
+        android:name=".BubbleActivity"
+        android:exported="false"
+        android:allowEmbedded="true"
+        android:documentLaunchMode="always"
+        android:resizeableActivity="true"
+        android:windowSoftInputMode="adjustResize" />
 
       <activity
         android:name=".browser.BrowserActivity"
@@ -219,6 +236,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".TapToTranslateBubbleDismissReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
@@ -257,6 +278,16 @@
         </service>
 
         <service
+            android:name=".SystemTranslationService"
+            android:enabled="@bool/has_system_translation"
+            android:exported="true"
+            android:permission="android.permission.BIND_TRANSLATION_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.translation.TranslationService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".TranslatorTtsService"
             android:enabled="true"
             android:exported="true"
@@ -268,19 +299,6 @@
             <meta-data
                 android:name="android.speech.tts"
                 android:resource="@xml/tts_engine" />
-        </service>
-
-        <service
-            android:name=".accessibilityOverlay.TranslatorAccessibilityService"
-            android:enabled="@bool/accessibility_service_enabled"
-            android:exported="true"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
         </service>
 
         <service

@@ -142,10 +142,10 @@ jobs:
       if: inputs.abi == 'all' || matrix.abi == inputs.abi
       run: |
         mkdir -p .ci-cache/cargo-home/registry .ci-cache/cargo-home/git .ci-cache/gradle-home
-        TASK=assembleRelease
+        TASK=assembleFullRelease
         NATIVE_ARGS=""
         if [ "${{ inputs.build_type }}" = "debug" ]; then
-          TASK=assembleDebug
+          TASK=assembleFullDebug
           # Debug iterations don't need the 8-minute ONNX converter build, and
           # Cargo's dev profile (opt-level=1, no LTO) builds Rust much faster.
           NATIVE_ARGS="-PskipModelConverter=true -PcargoProfile=debug"

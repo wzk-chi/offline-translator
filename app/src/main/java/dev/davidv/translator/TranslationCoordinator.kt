@@ -106,6 +106,22 @@ class TranslationCoordinator(
     availableLanguages: List<Language>,
   ): Language? = languageDetector.detectLanguageRobust(text, hint, availableLanguages)
 
+  suspend fun mayBeWrittenIn(
+    language: Language,
+    text: String,
+  ): Boolean = languageDetector.mayBeWrittenIn(language, text)
+
+  suspend fun detectHtmlLanguage(
+    html: String,
+    availableLanguages: List<Language>,
+  ): Language? = languageDetector.detectHtmlLanguage(html, availableLanguages)
+
+  suspend fun translateHtml(
+    from: Language,
+    to: Language,
+    html: String,
+  ): String = translationService.translateHtmlFragments(from, to, listOf(html)).single()
+
   suspend fun correctBitmap(
     uri: Uri,
     deleteAfterLoad: Boolean = false,
