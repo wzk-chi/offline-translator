@@ -749,7 +749,7 @@ class TranslationSession(
           }
         val to = textLanguages(selection, side).second
         if (side == ConversationSide.UPPER && !canUseSide(selection, side)) return
-        if (isUnusableAutoSource(selection.copy(source = from, target = to), text)) {
+        if (isUnusableAutoSource(selection, text)) {
           if (version == requestVersion) _output.value = null
           return
         }
