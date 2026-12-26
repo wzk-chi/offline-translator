@@ -105,6 +105,7 @@ import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.PopupWithAttachment
 import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.inputLanguage
+import dev.davidv.translator.ui.theme.AppLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -680,9 +681,18 @@ fun TranslatorApp(
                   Column(
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                   ) {
-                    ConversationTopBar(showingHistory = showHistory, onHistoryChange = changeHistory, onSettings = onSettings)
+                    ConversationTopBar(
+                      showingHistory = showHistory,
+                      onHistoryChange = changeHistory,
+                      onSettings = onSettings,
+                      showTitle = showHistory,
+                      modifier = Modifier.padding(horizontal = AppLayout.dimens.screenHorizontalPadding),
+                    )
                     if (showHistory) {
-                      ConversationHistory(viewModel, Modifier.weight(1f))
+                      ConversationHistory(
+                        viewModel,
+                        Modifier.weight(1f).padding(horizontal = AppLayout.dimens.screenHorizontalPadding),
+                      )
                     } else {
                       LanguageSetupContent(
                         settingsManager = viewModel.settingsManager,

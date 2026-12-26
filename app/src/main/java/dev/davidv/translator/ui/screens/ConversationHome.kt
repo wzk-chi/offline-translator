@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -74,17 +75,23 @@ internal fun ConversationTopBar(
   showingHistory: Boolean,
   onHistoryChange: (Boolean) -> Unit,
   onSettings: () -> Unit,
+  showTitle: Boolean = true,
+  modifier: Modifier = Modifier,
 ) {
   var expanded by remember { mutableStateOf(false) }
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      text = stringResource(if (showingHistory) R.string.home_history else R.string.home_translation),
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.weight(1f),
-    )
+    if (showTitle) {
+      Text(
+        text = stringResource(if (showingHistory) R.string.home_history else R.string.home_translation),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.weight(1f),
+      )
+    } else {
+      Spacer(modifier = Modifier.weight(1f))
+    }
     Box {
       IconButton(onClick = { expanded = true }) {
         Icon(painterResource(R.drawable.list), contentDescription = stringResource(R.string.home_switch_page))
