@@ -524,9 +524,7 @@ class TranslationSession(
     if (side == ConversationSide.UPPER) selection.target to selection.source else selection.source to selection.target
 
   private fun canUseSide(selection: MainSelection.Ready, side: ConversationSide): Boolean =
-    side == ConversationSide.LOWER ||
-      (!_isAutoSource.value || detection.value?.language?.code == selection.source.code) &&
-      languageStateManager.canTranslate(selection.target, selection.source)
+    side == ConversationSide.LOWER || languageStateManager.canTranslate(selection.target, selection.source)
 
   private fun ensureInputSide(selection: MainSelection.Ready) {
     if (!canUseSide(selection, _activeInputSide.value)) _activeInputSide.value = ConversationSide.LOWER

@@ -864,7 +864,7 @@ fun TranslatorApp(
                           side = conversationSide,
                           lowerText = lowerDraft,
                           showingHistory = showHistory,
-                          canReverse = canSwap && (!isAutoSource || currentDetectedLanguage?.code == mainSelection.source.code),
+                          canReverse = canSwap,
                           onHistoryChange = changeHistory,
                         )
                       } else {
