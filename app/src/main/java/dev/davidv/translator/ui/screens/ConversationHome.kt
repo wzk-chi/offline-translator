@@ -76,6 +76,7 @@ internal fun ConversationTopBar(
   onHistoryChange: (Boolean) -> Unit,
   onSettings: () -> Unit,
   showTitle: Boolean = true,
+  showPageSwitch: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -92,22 +93,24 @@ internal fun ConversationTopBar(
     } else {
       Spacer(modifier = Modifier.weight(1f))
     }
-    Box {
-      IconButton(onClick = { expanded = true }) {
-        Icon(painterResource(R.drawable.list), contentDescription = stringResource(R.string.home_switch_page))
-      }
-      DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        for (history in listOf(false, true)) {
-          DropdownMenuItem(
-            text = { Text(stringResource(if (history) R.string.home_history else R.string.home_translation)) },
-            trailingIcon = {
-              if (showingHistory == history) Icon(painterResource(R.drawable.check), contentDescription = null)
-            },
-            onClick = {
-              expanded = false
-              onHistoryChange(history)
-            },
-          )
+    if (showPageSwitch) {
+      Box {
+        IconButton(onClick = { expanded = true }) {
+          Icon(painterResource(R.drawable.list), contentDescription = stringResource(R.string.home_switch_page))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+          for (history in listOf(false, true)) {
+            DropdownMenuItem(
+              text = { Text(stringResource(if (history) R.string.home_history else R.string.home_translation)) },
+              trailingIcon = {
+                if (showingHistory == history) Icon(painterResource(R.drawable.check), contentDescription = null)
+              },
+              onClick = {
+                expanded = false
+                onHistoryChange(history)
+              },
+            )
+          }
         }
       }
     }

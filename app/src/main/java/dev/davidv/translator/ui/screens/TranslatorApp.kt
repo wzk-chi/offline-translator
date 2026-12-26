@@ -686,6 +686,7 @@ fun TranslatorApp(
                       onHistoryChange = changeHistory,
                       onSettings = onSettings,
                       showTitle = showHistory,
+                      showPageSwitch = showHistory,
                       modifier = Modifier.padding(horizontal = AppLayout.dimens.screenHorizontalPadding),
                     )
                     if (showHistory) {
