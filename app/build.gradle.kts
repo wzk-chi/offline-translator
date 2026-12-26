@@ -11,6 +11,17 @@ val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" 
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 
 android {
+  val signingStoreFile = providers.gradleProperty("translatorStoreFile").orElse(providers.environmentVariable("SIGNING_KEYSTORE")).orNull
+  val signingStorePassword = providers.gradleProperty("translatorStorePassword").orElse(providers.environmentVariable("SIGNING_STORE_PASSWORD")).orNull
+  val signingKeyAlias = providers.gradleProperty("translatorKeyAlias").orElse(providers.environmentVariable("SIGNING_KEY_ALIAS")).orNull
+  val signingKeyPassword = providers.gradleProperty("translatorKeyPassword").orElse(providers.environmentVariable("SIGNING_KEY_PASSWORD")).orNull
+  val hasReleaseSigning = listOf(
+    signingStoreFile,
+    signingStorePassword,
+    signingKeyAlias,
+    signingKeyPassword,
+  ).all { !it.isNullOrEmpty() }
+
   namespace = "dev.davidv.translator"
   compileSdk = 36
   ndkVersion = "28.0.13004108"
@@ -52,12 +63,12 @@ android {
   }
 
   signingConfigs {
-    if (System.getenv("SIGNING_KEYSTORE") != null) {
+    if (hasReleaseSigning) {
       create("ciSigning") {
-        storeFile = file(System.getenv("SIGNING_KEYSTORE"))
-        storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-        keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-        keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+        storeFile = file(signingStoreFile!!)
+        storePassword = signingStorePassword!!
+        keyAlias = signingKeyAlias!!
+        keyPassword = signingKeyPassword!!
       }
     }
   }
