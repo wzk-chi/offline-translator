@@ -155,6 +155,12 @@ class MainSelectionRulesTest {
   }
 
   @Test
+  fun `explicit source correction preserves all target tabs even when one matches`() {
+    val current = ready(es, fr, en)
+    assertEquals(ready(fr, fr, en), rules(both(es, fr)).withExplicitSource(current, fr))
+  }
+
+  @Test
   fun `the previous source stays off the targets when the new source can't reach it`() {
     val next = rules(setOf(es to en, fr to en)).withSource(ready(es, en), fr, FromLangChange.MovePreviousToTarget)
     assertEquals(ready(fr, en), next)

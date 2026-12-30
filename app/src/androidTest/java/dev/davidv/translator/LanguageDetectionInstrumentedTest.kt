@@ -17,19 +17,17 @@
 
 package dev.davidv.translator
 
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.filter
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onChildren
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import org.junit.Before
+import androidx.test.uiautomator.Until
+import dev.davidv.translator.ui.TranslatorViewModel
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,53 +37,29 @@ class LanguageDetectionInstrumentedTest {
   @get:Rule
   val composeTestRule = createAndroidComposeRule<MainActivity>()
 
-  @Before
-  fun setUp() {
-    TestUtils.setupLanguagesForApp()
-  }
-
   @Test
-  fun testSpanishLanguageDetectionToast() {
+  fun italianWithoutModelShowsDownloadInResultCard() {
+    TestUtils.setupLanguagesForApp()
+    val activity = composeTestRule.activity
+    val app = activity.application as TranslatorApplication
+    app.catalogRepository.refresh()
+    val vm = composeTestRule.runOnIdle { ViewModelProvider(activity)[TranslatorViewModel::class.java] }
+    composeTestRule.waitUntil(timeoutMillis = 5000) {
+      vm.translation.selection.value is MainSelection.Ready
+    }
+    val italian = checkNotNull(vm.languageStateManager.languageByCode("it"))
+    val expected = activity.getString(R.string.text_missing_model, italian.localizedName())
+    composeTestRule.runOnIdle {
+      vm.handleMessage(TranslatorMessage.EnableAutoSource)
+    }
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-
-    composeTestRule.waitForIdle()
-    composeTestRule.waitUntil(timeoutMillis = 1000) {
-      try {
-        composeTestRule.onAllNodes(hasContentDescription("Main screen")).fetchSemanticsNodes().isNotEmpty()
-      } catch (_: Exception) {
-        false
-      }
+    val field = checkNotNull(device.wait(Until.findObject(By.desc(activity.getString(R.string.a11y_primary_input))), 5000))
+    field.click()
+    field.text = "Buongiorno, come stai? Oggi vorrei andare al mercato."
+    composeTestRule.waitUntil(timeoutMillis = 5000) {
+      composeTestRule.onAllNodes(hasText(expected), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
-    println("Main screen loaded")
-    composeTestRule.waitForIdle()
-
-    val editText = device.findObject(By.desc("Primary input"))
-    if (editText != null) {
-      editText.click()
-      editText.text = "Ciao, come vai?"
-      println("Text input completed using UiAutomator")
-    } else {
-      throw AssertionError("Could not find EditText to input text")
-    }
-
-    composeTestRule.waitUntil(timeoutMillis = 1500) {
-      try {
-        composeTestRule.onAllNodes(hasContentDescription("Detected language toast")).fetchSemanticsNodes().isNotEmpty()
-      } catch (_: Exception) {
-        false
-      }
-    }
-
-    val toastNode =
-      composeTestRule
-        .onNodeWithContentDescription("Detected language toast", useUnmergedTree = true)
-        .assertIsDisplayed()
-
-    // Check for text recursively within the toast component
-    toastNode
-      .onChildren()
-      .filter(
-        hasText("Missing language") or hasText("Italian"),
-      ).assertCountEquals(2)
+    composeTestRule.onNodeWithText(expected, useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText(activity.getString(R.string.text_download), useUnmergedTree = true).assertIsDisplayed()
   }
 }

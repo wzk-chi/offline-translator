@@ -80,7 +80,8 @@ fun LanguageSelector(
 
   val displayText =
     when {
-      isAutoSource && detectedInstalled != null -> "✨ ${detectedInstalled.localizedName()}"
+      isAutoSource && detectedInstalled != null ->
+        stringResource(R.string.langsel_auto_detected, detectedInstalled.localizedName())
       isAutoSource -> stringResource(R.string.langsel_auto)
       else -> selectedLanguage.localizedName()
     }

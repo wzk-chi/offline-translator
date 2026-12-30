@@ -76,7 +76,11 @@ class ProcessTextActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    textToTranslate = ""
     handleIntent(intent)
+    if (!isFinishing && ::viewModel.isInitialized) {
+      viewModel.receiveSharedText(textToTranslate, launchMode)
+    }
   }
 
   private fun handleIntent(intent: Intent?) {

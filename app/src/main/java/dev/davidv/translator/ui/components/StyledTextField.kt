@@ -78,12 +78,14 @@ fun StyledTextField(
   wordTapMode: Boolean = false,
   onWordTap: ((Int) -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
+  onPaste: ((String) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val currentText by rememberUpdatedState(text)
   val currentOnValueChange by rememberUpdatedState(onValueChange)
   val currentOnDraftChange by rememberUpdatedState(onDraftChange)
+  val currentOnPaste by rememberUpdatedState(onPaste)
   val actionModeCallback =
     remember(onDictionaryLookup) {
       DictionaryActionModeCallback(context, onDictionaryLookup)
@@ -155,6 +157,11 @@ fun StyledTextField(
               ) {}
 
               override fun afterTextChanged(s: Editable?) {
+                val paste = currentOnPaste
+                if (pasting && paste != null) {
+                  paste(s?.toString().orEmpty())
+                  return
+                }
                 if (draftListener != null) {
                   sendDraft()
                   return

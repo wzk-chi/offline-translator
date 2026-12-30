@@ -18,6 +18,7 @@
 package dev.davidv.translator.ui.components
 
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +77,7 @@ fun LanguageSelectionRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     val fromLanguages = languageState.sourceLanguages().filter { isAutoSource || it != from }
-    val toLanguages = languageState.targetLanguages().filter { (isAutoSource || it != from) && it != to }
+    val toLanguages = languageState.targetLanguages().filter { it != to }
 
     LanguageSelector(
       selectedLanguage = from,
@@ -92,9 +94,20 @@ fun LanguageSelectionRow(
       centered = bottomBar,
       textStyle = titleStyle,
     )
+    val context = LocalContext.current
+    val source = if (isAutoSource) detectedInstalled else from
+    val reason = when {
+      source == null -> R.string.swap_choose_source
+      source == to -> R.string.swap_same
+      !canSwap -> R.string.home_reverse_unavailable
+      else -> null
+    }
     LanguageSwapButton(
-      onClick = { onMessage(TranslatorMessage.SwapLanguages) },
-      enabled = canSwap && !(isAutoSource && detectedInstalled == null),
+      onClick = {
+        if (reason == null) onMessage(TranslatorMessage.SwapLanguages)
+        else Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
+      },
+      explanation = reason?.let { stringResource(it) },
     )
 
     LanguageSelector(
@@ -128,6 +141,7 @@ fun LanguageSelectionRow(
 fun LanguageSwapButton(
   onClick: () -> Unit,
   enabled: Boolean = true,
+  explanation: String? = null,
 ) {
   IconButton(
     onClick = onClick,
@@ -136,8 +150,8 @@ fun LanguageSwapButton(
   ) {
     Icon(
       painterResource(id = R.drawable.compare),
-      contentDescription = stringResource(R.string.a11y_reverse_translation_direction),
-      tint = MaterialTheme.colorScheme.primary,
+      contentDescription = explanation ?: stringResource(R.string.a11y_reverse_translation_direction),
+      tint = if (explanation == null && enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
       modifier = Modifier.size(20.dp),
     )
   }

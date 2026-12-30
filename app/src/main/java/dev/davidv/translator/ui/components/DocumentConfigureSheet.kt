@@ -84,6 +84,7 @@ fun DocumentConfigureSheet(
   targetLanguages: List<Language>,
   languageMetadata: Map<Language, LanguageMetadata>,
   defaultTranslatePdfImages: Boolean,
+  canTranslate: (Language, Language) -> Boolean,
   onDismiss: () -> Unit,
   onTranslate: (from: Language, to: Language, txtLayout: TxtLayoutChoice, translatePdfImages: Boolean) -> Unit,
 ) {
@@ -95,6 +96,10 @@ fun DocumentConfigureSheet(
   var layoutMode by remember { mutableStateOf(LayoutMode.PRESERVE) }
   var wrapColumns by remember { mutableStateOf(WRAP_DEFAULT) }
   var translatePdfImages by remember { mutableStateOf(defaultTranslatePdfImages) }
+
+  fun validPair(from: Language, to: Language): Boolean =
+    from != to && from in sourceLanguages && to in targetLanguages && canTranslate(from, to)
+  val valid = validPair(selectedFrom, selectedTo)
 
   val isTxt = extension == "txt"
   val isPdf = extension == "pdf"
@@ -125,7 +130,7 @@ fun DocumentConfigureSheet(
             selectedFrom = selectedTo
             selectedTo = previousFrom
           },
-          enabled = selectedTo in sourceLanguages && selectedFrom in targetLanguages,
+          enabled = validPair(selectedTo, selectedFrom),
         )
         LanguageSelector(
           selectedLanguage = selectedTo,
@@ -184,8 +189,13 @@ fun DocumentConfigureSheet(
         }
       }
 
+      if (!valid) {
+        Text(stringResource(R.string.document_invalid_direction), color = MaterialTheme.colorScheme.error)
+      }
       Button(
+        enabled = valid,
         onClick = {
+          if (!validPair(selectedFrom, selectedTo)) return@Button
           val txtLayout =
             when (layoutMode) {
               LayoutMode.PRESERVE -> TxtLayoutChoice.Preserve

@@ -58,7 +58,7 @@ fun DetectedLanguageSection(
     detectedLanguage = detectedLanguage,
     languageState = languageState,
     onSwitchClick = {
-      onMessage(TranslatorMessage.FromLang(detectedLanguage, FromLangChange.MovePreviousToTarget))
+      onMessage(TranslatorMessage.FromLang(detectedLanguage, FromLangChange.KeepTarget))
     },
     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
     downloadStatus = downloads[DownloadId.Core(detectedLanguage)],

@@ -44,6 +44,18 @@ class TapWordEditText
     var wordTapListener: ((Int) -> Unit)? = null
     var draftListener: ((String, Boolean) -> Unit)? = null
     private var batchingImeEdit = false
+    var pasting = false
+      private set
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+      if (id != android.R.id.paste && id != android.R.id.pasteAsPlainText) return super.onTextContextMenuItem(id)
+      pasting = true
+      return try {
+        super.onTextContextMenuItem(id)
+      } finally {
+        pasting = false
+      }
+    }
     private var updatingFromSession = false
 
     fun sendDraft() {

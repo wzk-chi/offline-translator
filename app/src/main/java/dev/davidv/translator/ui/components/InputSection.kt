@@ -250,6 +250,7 @@ fun InputSection(
             textStyle = inputTextStyle,
             focusController = focusController,
             onDraftChange = onDraftChange,
+            onPaste = { onMessage(TranslatorMessage.TextInput(it, pasted = true)) },
           )
 
           if (showTransliteration && inputTransliteration != null) {

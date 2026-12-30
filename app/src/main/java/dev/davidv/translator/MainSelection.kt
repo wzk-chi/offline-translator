@@ -81,6 +81,11 @@ class MainSelectionRules(
     return normalized(source, carriedTarget?.let(current.targets::select) ?: current.targets)
   }
 
+  // Keep the user's targets even when the new source equals one of them or
+  // the corresponding model is not installed. The session explains that state.
+  fun withExplicitSource(current: MainSelection.Ready, source: Language): MainSelection.Ready =
+    current.copy(source = source)
+
   // The button's state can lag a catalog publish, so a swap that no longer translates is dropped.
   fun swapped(current: MainSelection.Ready): MainSelection.Ready? {
     if (!canTranslate(current.target, current.source)) return null

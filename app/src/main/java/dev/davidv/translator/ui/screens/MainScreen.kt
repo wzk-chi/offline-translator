@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -96,6 +97,7 @@ import dev.davidv.translator.ui.DictionaryState
 import dev.davidv.translator.ui.ConversationSide
 import dev.davidv.translator.ui.SpeechState
 import dev.davidv.translator.ui.SpeechTarget
+import dev.davidv.translator.ui.TextIssue
 import dev.davidv.translator.ui.components.ActionPillButton
 import dev.davidv.translator.ui.components.AlternativesDrawer
 import dev.davidv.translator.ui.components.AlternativesTarget
@@ -115,6 +117,7 @@ import dev.davidv.translator.ui.components.ShareImage
 import dev.davidv.translator.ui.components.SplitHandle
 import dev.davidv.translator.ui.components.StyledTextFieldFocusController
 import dev.davidv.translator.ui.components.TargetTabsHeader
+import dev.davidv.translator.ui.components.TextIssueContent
 import dev.davidv.translator.ui.components.ToolIconButton
 import dev.davidv.translator.ui.components.TranslationField
 import dev.davidv.translator.ui.components.VoiceInput
@@ -180,6 +183,10 @@ fun MainScreen(
   launchMode: LaunchMode,
   pendingSharedImage: Flow<android.net.Uri>? = null,
   isAutoSource: Boolean = false,
+  textIssue: TextIssue? = null,
+  canUndoClear: Boolean = false,
+  onRetryText: () -> Unit = {},
+  onUndoClear: () -> Unit = {},
   home: ConversationHome? = null,
 ) {
   var showFullScreenImage by remember { mutableStateOf(false) }
@@ -215,6 +222,7 @@ fun MainScreen(
   var flipped by rememberSaveable { mutableStateOf(false) }
   val baseFrom = home?.selection?.source ?: from
   val baseTo = home?.selection?.target ?: to
+  val lowerVoiceLanguage = detectedLanguage?.takeIf { isAutoSource && displayImage == null } ?: baseFrom
   val context = LocalContext.current
   val voice = home?.let { rememberConversationVoice(it.viewModel) }
   val showingHistory = home?.showingHistory == true
@@ -239,8 +247,9 @@ fun MainScreen(
   val inputMessage = home?.let { state ->
     { message: TranslatorMessage ->
       when (message) {
-        is TranslatorMessage.TextInput -> state.viewModel.translation.editConversationText(state.side, message.text)
-        TranslatorMessage.ClearInput -> state.viewModel.translation.editConversationText(state.side, "")
+        is TranslatorMessage.TextInput ->
+          state.viewModel.translation.editConversationText(state.side, message.text, pasted = message.pasted)
+        TranslatorMessage.ClearInput -> onMessage(message)
         else -> onMessage(message)
       }
     }
@@ -278,7 +287,7 @@ fun MainScreen(
         languageMetadata = languageMetadata,
         onMessage = onMessage,
         isAutoSource = isAutoSource,
-        detectedInstalled = detectedInstalled,
+        detectedInstalled = detectedLanguage,
         showAutoOption = !settings.disableCLD,
         drawable =
           if (launchMode == LaunchMode.Normal) {
@@ -372,7 +381,15 @@ fun MainScreen(
 
         if (showingHistory && home != null && voice != null) {
           ConversationHistory(home.viewModel, modifier = Modifier.weight(1f))
-          HistoryComposer(home, voice, sourceMenu)
+          if (textIssue != null) {
+            Box(Modifier.fillMaxWidth().heightIn(max = 128.dp)) {
+              TextIssueContent(
+                textIssue, false, languageState, downloads, onMessage,
+                onDownload, onCancelDownload, onRetryText, onUndoClear,
+              )
+            }
+          }
+          HistoryComposer(home, voice, lowerVoiceLanguage, sourceMenu)
         } else {
           BoxWithConstraints(
             modifier =
@@ -405,7 +422,7 @@ fun MainScreen(
               // short to share with it, so popups draw it outside their bounds
               // (TranslatorApp) and none is drawn here.
               val detectedLanguageSection: (@Composable () -> Unit)? =
-                if (launchMode == LaunchMode.Normal) {
+                if (launchMode == LaunchMode.Normal && !(isAutoSource && textIssue != null)) {
                   {
                     Box(modifier = Modifier.testTag("export-section:Detected language")) {
                       DetectedLanguageSection(
@@ -480,6 +497,12 @@ fun MainScreen(
                     )
                   }
                 }
+                if (textIssue != null) {
+                  TextIssueContent(
+                    textIssue, false, languageState, downloads, onMessage,
+                    onDownload, onCancelDownload, onRetryText, onUndoClear,
+                  )
+                }
                 detectedLanguageSection?.invoke()
               }
 
@@ -490,7 +513,7 @@ fun MainScreen(
                     tabs = targetTabs,
                     active = baseTo,
                     candidates = languageState.allLanguages().filter { x ->
-                      x != baseFrom && x !in targetTabs &&
+                      x !in targetTabs &&
                         (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
                     },
                     showAdd = true,
@@ -500,7 +523,11 @@ fun MainScreen(
                   )
                 } else {
                   Text(
-                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName()),
+                    if (!upper && !translated && isAutoSource && detectedLanguage == null) {
+                      stringResource(R.string.langsel_auto)
+                    } else {
+                      stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName())
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -520,11 +547,11 @@ fun MainScreen(
                   if (upper) {
                     ConversationMicRow(ConversationSide.UPPER, baseTo, voice, enabled = home.canReverse, compact = compact)
                   } else if (compact) {
-                    ConversationMicRow(ConversationSide.LOWER, baseFrom, voice, compact = true, sourceMenu = sourceMenu)
+                    ConversationMicRow(ConversationSide.LOWER, lowerVoiceLanguage, voice, compact = true, sourceMenu = sourceMenu)
                   } else {
                     ConversationMicRow(
                       ConversationSide.LOWER,
-                      baseFrom,
+                      lowerVoiceLanguage,
                       voice,
                       leadingSources = {
                         Row {
@@ -588,7 +615,7 @@ fun MainScreen(
                   detectedInstalled = detectedInstalled,
                   detectedSection = detectedLanguageSection.takeUnless { upper },
                   modifier = paneModifier.testTag("export-section:Input"),
-                  header = if (home != null) { { panelHeader(upper, false, from) } } else null,
+                  header = if (home != null) { { panelHeader(upper, false, inputLanguage) } } else null,
                   extraTools = if (upper && home != null) flipTools else null,
                   footer = if (home != null) { { cardFooter(upper) } } else null,
                   onDraftChange = home?.let { state ->
@@ -599,6 +626,15 @@ fun MainScreen(
               val outputPanel: @Composable (Modifier, Boolean) -> Unit = { paneModifier, upper ->
                 TranslationField(
                   text = output,
+                  emptyContent =
+                    if (textIssue != null || canUndoClear) {
+                      {
+                        TextIssueContent(
+                          textIssue, canUndoClear, languageState, downloads, onMessage,
+                          onDownload, onCancelDownload, onRetryText, onUndoClear,
+                        )
+                      }
+                    } else null,
                   modifier = paneModifier.testTag("export-section:Output"),
                   label = to.localizedName(),
                   header = if (home != null || settings.multiTargetEnabled) { { panelHeader(upper, true, to) } } else null,

@@ -876,15 +876,20 @@ private fun TopLanguagePills(
         marquee = false,
       )
     }
+    val context = LocalContext.current
+    val swapHint = if (isAutoSource) R.string.swap_choose_source else R.string.home_reverse_unavailable
     CompositionLocalProvider(LocalContentColor provides Color.White) {
       IconButton(
-        onClick = { onMessage(TranslatorMessage.SwapLanguages) },
-        enabled = canSwap,
+        onClick = {
+          if (canSwap) onMessage(TranslatorMessage.SwapLanguages)
+          else Toast.makeText(context, swapHint, Toast.LENGTH_SHORT).show()
+        },
         modifier = Modifier.size(32.dp),
       ) {
         Icon(
           painter = painterResource(id = R.drawable.compare),
-          contentDescription = stringResource(R.string.a11y_reverse_translation_direction),
+          contentDescription = stringResource(if (canSwap) R.string.a11y_reverse_translation_direction else swapHint),
+          tint = Color.White.copy(alpha = if (canSwap) 1f else 0.5f),
         )
       }
     }

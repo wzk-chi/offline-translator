@@ -20,7 +20,7 @@ package dev.davidv.translator.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import dev.davidv.translator.FromLangChange
+import dev.davidv.translator.Feature
 import dev.davidv.translator.HistoryTranslation
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityState
@@ -30,7 +30,6 @@ import dev.davidv.translator.MainSelection
 import dev.davidv.translator.MainSelectionRules
 import dev.davidv.translator.OverlaySource
 import dev.davidv.translator.PreparedImageOverlay
-import dev.davidv.translator.R
 import dev.davidv.translator.ReadingOrder
 import dev.davidv.translator.Script
 import dev.davidv.translator.SettingsManager
@@ -47,6 +46,7 @@ import dev.davidv.translator.wordSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,7 +54,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -84,32 +83,62 @@ sealed interface MainInput {
   }
 }
 
-// A text detection only stays valid while the input is at least as long as
-// the text that produced it; deleting below that point drops the detection
-// so a stale suggestion can't outlive the words it was based on.
+// A detection belongs to the text revision that produced it.
 internal data class LanguageDetection(
   val language: Language,
   val inputLength: Int,
 )
 
 internal fun refreshedDetection(
-  prior: LanguageDetection?,
   text: String,
   detected: Language?,
 ): LanguageDetection? =
-  when {
-    text.isBlank() -> null
-    detected != null -> LanguageDetection(detected, text.length)
-    else -> prior?.takeIf { text.length >= it.inputLength }
-  }
+  if (text.isBlank()) null else detected?.let { LanguageDetection(it, text.length) }
 
-// The pair can't name one language twice, so text already in the target language leaves the
-// previous source selected.
+// The caller handles a source equal to the target without invoking the model.
 internal fun inputLanguage(
   selection: MainSelection.Ready,
   isAutoSource: Boolean,
   detected: Language?,
-): Language = if (isAutoSource && detected == selection.target) selection.target else selection.source
+): Language = if (isAutoSource && detected != null) detected else selection.source
+
+enum class TextIssueKind { Detecting, Translating, Uncertain, NoTranslation, SameLanguage, MissingModel, Unsupported, Failed }
+
+data class TextIssue(
+  val kind: TextIssueKind,
+  val from: Language? = null,
+  val to: Language? = null,
+  val missing: Language? = null,
+)
+
+internal fun textDirectionIssue(
+  from: Language,
+  to: Language,
+  state: LanguageAvailabilityState,
+  canTranslate: (Language, Language) -> Boolean,
+): TextIssue? {
+  if (from == to) return TextIssue(TextIssueKind.SameLanguage, from, to)
+  if (canTranslate(from, to)) return null
+  // A missing catalog entry or an installed one-way pack cannot be fixed by downloading it again.
+  val missing = when {
+    !from.isEnglish && !state.canBeSource(from) -> from
+    !to.isEnglish && !state.canBeTarget(to) -> to
+    else -> null
+  }?.takeIf { state.availabilityFor(it)?.translatorFiles == false }
+  return TextIssue(
+    if (missing != null) TextIssueKind.MissingModel else TextIssueKind.Unsupported,
+    from, to, missing,
+  )
+}
+
+internal fun TextIssue.withDownloadAvailability(available: Boolean): TextIssue =
+  if (kind == TextIssueKind.MissingModel && !available) TextIssue(TextIssueKind.Unsupported, from, to) else this
+
+internal fun ConversationDraft.needsReplacementConfirmation(saved: Boolean): Boolean =
+  historyEligible && text.isNotBlank() && !saved
+
+internal fun LanguageAvailabilityState.translationFiles(language: Language): Pair<Boolean, Boolean>? =
+  availabilityFor(language)?.let { it.hasFromEnglish to it.hasToEnglish }
 
 // Text, image and steer runs all write the same output for the same pair, so they share one
 // in-flight job: starting any of them cancels the previous one, and so does every write to the
@@ -138,6 +167,8 @@ class TranslationSession(
 
   private val _output = MutableStateFlow<TranslatedText?>(null)
   val output: StateFlow<TranslatedText?> = _output.asStateFlow()
+  private val _textIssue = MutableStateFlow<TextIssue?>(null)
+  val textIssue: StateFlow<TextIssue?> = _textIssue.asStateFlow()
 
   private val history = historyStore?.let { ConversationHistoryRecorder(scope, it) }
   private val _activeInputSide = MutableStateFlow(ConversationSide.LOWER)
@@ -149,9 +180,12 @@ class TranslationSession(
   private var lowerDraft = ConversationDraft(text = initialText, historyEligible = initialText.isBlank())
   private var upperDraft = ConversationDraft()
   private var draftSelection = _selection.value as? MainSelection.Ready
-  private val savedDrafts = mutableMapOf<Pair<ConversationSide, String>, ConversationDraft>()
-  private val successfulDrafts = mutableMapOf<ConversationSide, Pair<String, Long>>()
+  private val savedDrafts = DraftCache()
   private var requestVersion = 0L
+  private data class ClearSnapshot(val side: ConversationSide, val draft: ConversationDraft, val text: String, val version: Long)
+  private var undoClear: ClearSnapshot? = null
+  private val _canUndoClear = MutableStateFlow(false)
+  val canUndoClear: StateFlow<Boolean> = _canUndoClear.asStateFlow()
 
   private val detection = MutableStateFlow<LanguageDetection?>(null)
   val currentDetectedLanguage: StateFlow<Language?> =
@@ -233,18 +267,28 @@ class TranslationSession(
 
   init {
     scope.launch {
+      var lastAvailability = languageStateManager.languageState.value
       languageStateManager.languageState.collect { availability ->
         val previous = _selection.value
-        val next = selectionRules(availability).reconciled(previous)
+        val relevantChange = previous is MainSelection.Ready &&
+          listOfNotNull(resolvedSource(previous), previous.target, _textIssue.value?.missing, detection.value?.language).any {
+            lastAvailability.translationFiles(it) != availability.translationFiles(it)
+          }
+        lastAvailability = availability
+        // Preserve selected targets while a model is being installed.
+        val next =
+          if (previous is MainSelection.Ready && availability.hasLanguages &&
+            previous.targets.tabs.all { tab -> availability.allLanguages().any { it.code == tab.code } } &&
+            availability.allLanguages().any { it.code == previous.source.code }
+          ) previous else selectionRules(availability).reconciled(previous)
         if (next == previous) {
-          if (next is MainSelection.Ready && !canUseSide(next, _activeInputSide.value)) {
-            _activeInputSide.value = ConversationSide.LOWER
-            _output.value = null
+          if (next is MainSelection.Ready && relevantChange) {
+            ensureInputSide(next)
             retranslate(next)
           }
           return@collect
         }
-        syncDraftLanguages(previous, next)
+        syncDraftLanguages(previous, next, preserveLower = lowerDraft.text.isNotBlank())
         _selection.value = next
         when (next) {
           // A language deletion can leave nothing to translate while a run is in flight.
@@ -252,11 +296,13 @@ class TranslationSession(
             invalidateRequest()
             runs.cancel()
             _activeInputSide.value = ConversationSide.LOWER
+            detection.value = null
             _output.value = null
+            _textIssue.value = null
           }
           // A deleted language can take the pair the output was produced for with it.
           is MainSelection.Ready ->
-            if (previous is MainSelection.Ready || history != null) {
+            if (previous is MainSelection.Ready || history != null || _input.value.text.isNotBlank()) {
               ensureInputSide(next)
               _output.value = null
               retranslate(next)
@@ -265,51 +311,66 @@ class TranslationSession(
       }
     }
 
-    // Owned by the runs so text typed before it finishes cancels it instead of being
-    // overwritten by the initial text's late result.
-    if (initialText.isNotBlank()) {
-      scope.launch {
-        val start = _selection.filterIsInstance<MainSelection.Ready>().first()
-        if (_input.value == MainInput.Text(initialText)) {
-          replaceRun { version -> translateInitialText(initialText, start, version) }
+    scope.launch {
+      var detectionDisabled = settingsManager.settings.value.disableCLD
+      settingsManager.settings.collect { settings ->
+        if (settings.disableCLD && !detectionDisabled) {
+          detection.value = null
+          _isAutoSource.value = false
+          (_selection.value as? MainSelection.Ready)?.let { select(it, preserveCurrent = true) }
         }
+        detectionDisabled = settings.disableCLD
       }
     }
+
+    // The availability collector handles pending text when the first model is installed.
+    if (initialText.isNotBlank()) (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
 
     scope.launch {
       _selection
         .filterIsInstance<MainSelection.Ready>()
         .map { it.source to it.target }
         .distinctUntilChanged()
-        .collect { (from, to) -> translationCoordinator.preloadModel(from, to) }
+        .collect { (from, to) ->
+          if (from != to && languageStateManager.canTranslate(from, to)) translationCoordinator.preloadModel(from, to)
+        }
     }
   }
 
   fun handle(message: TranslatorMessage.PairMessage) {
     val selection = _selection.value as? MainSelection.Ready ?: return
     when (message) {
-      is TranslatorMessage.TextInput -> setText(message.text, selection)
+      is TranslatorMessage.TextInput -> setText(message.text, selection, message.pasted)
       is TranslatorMessage.EditAsText -> editAsText(message.text, message.language, selection)
       is TranslatorMessage.FromLang -> {
         _isAutoSource.value = false
-        select(selectionRules().withSource(selection, message.language, message.change))
+        detection.value = null
+        select(selectionRules().withExplicitSource(selection, message.language), preserveCurrent = true)
       }
       TranslatorMessage.EnableAutoSource -> {
+        if (settingsManager.settings.value.disableCLD) return
+        detection.value = null
         _isAutoSource.value = true
         select(selection)
       }
       is TranslatorMessage.ToLang ->
-        select(selectionRules().normalized(selection.source, selection.targets.select(message.language)))
+        select(selection.copy(targets = selection.targets.select(message.language)), preserveCurrent = true)
       is TranslatorMessage.AddTab ->
-        select(selectionRules().normalized(selection.source, selection.targets.add(message.language)))
+        select(selection.copy(targets = selection.targets.add(message.language)), preserveCurrent = true)
       is TranslatorMessage.RemoveTab -> removeTab(message.language, selection)
-      TranslatorMessage.SwapLanguages ->
-        selectionRules().swapped(selection)?.let { swapped ->
+      TranslatorMessage.SwapLanguages -> {
+        val source = if (_isAutoSource.value) detection.value?.language else selection.source
+        if (source != null && source != selection.target && languageStateManager.canTranslate(selection.target, source)) {
+          val swapped = selection.copy(source = selection.target, targets = selection.targets.select(source))
           _isAutoSource.value = false
+          detection.value = null
           select(swapped)
         }
+      }
       is TranslatorMessage.SetImageUri -> {
         history?.flush()
+        _textIssue.value = null
+        _output.value = null
         _activeInputSide.value = ConversationSide.LOWER
         replaceRun { version ->
           val bitmap = translationCoordinator.correctBitmap(message.uri, message.deleteAfterLoad)
@@ -342,32 +403,16 @@ class TranslationSession(
   ) {
     // The last words can land after the last language was deleted.
     val selection = _selection.value as? MainSelection.Ready ?: return
-    if (history != null) {
-      ensureInputSide(selection)
-      val side = _activeInputSide.value
-      setDraft(side, ConversationDraft(text = text))
-      if (side == ConversationSide.LOWER) _input.value = MainInput.Text(text)
-      detection.value = LanguageDetection(language, text.length)
-      retranslate(selection)
-      return
-    }
+    val side = if (history != null) _activeInputSide.value else ConversationSide.LOWER
+    setDraft(side, ConversationDraft(text = text))
     val spoken = MainInput.Text(text)
-    val heard = LanguageDetection(language, text.length)
     ocrCache = null
-    _input.value = spoken
-    if (detection.value?.language != language) {
-      detection.value = heard
-      replaceRun { version ->
-        val pair = withAutoSource(currentPair("dictated text"))
-        translate(spoken, pair, text, ConversationSide.LOWER, draft(ConversationSide.LOWER), version)
-      }
-      return
-    }
-    val version = requestVersion
-    runs.update {
-      detection.value = heard
-      val pair = withAutoSource(currentPair("dictated text"))
-      translate(spoken, pair, text, ConversationSide.LOWER, draft(ConversationSide.LOWER), version)
+    if (side == ConversationSide.LOWER) _input.value = spoken
+    _output.value = null
+    _textIssue.value = null
+    replaceRun { version ->
+      if (side == ConversationSide.LOWER) detection.value = LanguageDetection(language, text.length)
+      translate(spoken, selection, text, side, draft(side), version)
     }
   }
 
@@ -378,19 +423,65 @@ class TranslationSession(
       // first selection starts from once one is.
       MainSelection.NoLanguages -> Unit
       is MainSelection.Ready ->
-        select(selectionRules().normalized(selection.source, selection.targets.select(language)))
+        select(selection.copy(targets = selection.targets.select(language)), preserveCurrent = true)
     }
   }
 
   fun clearInput() {
+    history?.flush()
+    val side = _activeInputSide.value
+    val previous = draft(side)
+    val text =
+      if (_input.value !is MainInput.Text) null
+      else if (history != null) previous.text
+      else (_input.value as? MainInput.Text)?.text
     if (history != null && _input.value is MainInput.Text) {
       editConversationText(_activeInputSide.value, "")
     } else if (history != null) {
       resetInput(MainInput.Text(lowerDraft.text))
-      (_selection.value as? MainSelection.Ready)?.let(::retranslate)
+      (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
     } else {
+      setDraft(side, ConversationDraft())
       resetInput(MainInput.Text(""))
     }
+    if (!text.isNullOrBlank()) {
+      val version = requestVersion
+      _canUndoClear.value = true
+      undoClear = ClearSnapshot(side, previous, text, version)
+      scope.launch {
+        delay(5000)
+        if (undoClear?.version == version) {
+          undoClear = null
+          _canUndoClear.value = false
+        }
+      }
+    }
+  }
+
+  fun undoClearInput() {
+    val snapshot = undoClear ?: return
+    if (snapshot.version != requestVersion || _activeInputSide.value != snapshot.side) return
+    val selection = _selection.value as? MainSelection.Ready ?: return
+    setDraft(snapshot.side, snapshot.draft.copy(composing = false))
+    if (snapshot.side == ConversationSide.LOWER) _input.value = MainInput.Text(snapshot.text)
+    retranslate(selection)
+  }
+
+  fun retryText() {
+    (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
+  }
+
+  // A new share only replaces the lower draft. Unedited previews can be replaced directly.
+  fun needsShareConfirmation(): Boolean =
+    _input.value !is MainInput.Text ||
+      lowerDraft.needsReplacementConfirmation(history?.isSaved(lowerDraft) == true)
+
+  // A new external intent replaces the preview and invalidates its pending result.
+  fun receiveSharedText(text: String) {
+    history?.flush()
+    resetInput(MainInput.Text(text))
+    setDraft(ConversationSide.LOWER, ConversationDraft(text = text, historyEligible = false))
+    (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
   }
 
   fun showDocument() {
@@ -401,7 +492,7 @@ class TranslationSession(
   fun leaveDocument() {
     if (_input.value != MainInput.Document) return
     resetInput(MainInput.Text(if (history != null) lowerDraft.text else ""))
-    if (history != null) (_selection.value as? MainSelection.Ready)?.let(::retranslate)
+    if (history != null) (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
   }
 
   fun shareImage() {
@@ -449,7 +540,7 @@ class TranslationSession(
     if (_activeInputSide.value == ConversationSide.UPPER) activateConversationSide(ConversationSide.LOWER)
   }
 
-  fun editConversationText(side: ConversationSide, text: String, composing: Boolean = false) {
+  fun editConversationText(side: ConversationSide, text: String, composing: Boolean = false, pasted: Boolean = false) {
     val selection = _selection.value as? MainSelection.Ready ?: return
     if (history == null || side != _activeInputSide.value || !canUseSide(selection, side)) return
     val previous = draft(side)
@@ -466,12 +557,19 @@ class TranslationSession(
         )
       }
     setDraft(side, next)
+    _output.value = null
+    _textIssue.value = null
     if (side == ConversationSide.LOWER) {
       ocrCache = null
       _input.value = MainInput.Text(text)
-      if (text.isBlank()) detection.value = null
+      detection.value = null
     }
-    retranslate(selection)
+    if (composing) {
+      invalidateRequest()
+      runs.cancel()
+      return
+    }
+    retranslate(selection, debounce = !pasted && text.isNotBlank())
   }
 
   fun beginConversationSpeech(side: ConversationSide): ConversationSpeechRequest? {
@@ -495,6 +593,7 @@ class TranslationSession(
       return
     }
     _activeInputSide.value = request.side
+    if (request.side == ConversationSide.LOWER) detection.value = null
     setDraft(request.side, ConversationDraft(text = text))
     _input.value = MainInput.Text(lowerDraft.text)
     ocrCache = null
@@ -502,9 +601,9 @@ class TranslationSession(
     retranslate(selection)
   }
 
-  fun hasUntranslatedDraft(side: ConversationSide): Boolean {
+  fun hasUnsavedDraft(side: ConversationSide): Boolean {
     val current = draft(side)
-    return current.text.isNotBlank() && successfulDrafts[side] != (current.id to current.revision)
+    return current.needsReplacementConfirmation(history?.isSaved(current) == true)
   }
 
   private fun draft(side: ConversationSide): ConversationDraft =
@@ -520,27 +619,37 @@ class TranslationSession(
     }
   }
 
+  // Detection belongs to the lower text. It never changes the document, camera or microphone defaults.
+  private fun resolvedSource(selection: MainSelection.Ready): Language =
+    inputLanguage(selection, _isAutoSource.value && _input.value is MainInput.Text, detection.value?.language)
+
   private fun textLanguages(selection: MainSelection.Ready, side: ConversationSide): Pair<Language, Language> =
-    if (side == ConversationSide.UPPER) selection.target to selection.source else selection.source to selection.target
+    if (side == ConversationSide.UPPER) selection.target to resolvedSource(selection) else resolvedSource(selection) to selection.target
 
   private fun canUseSide(selection: MainSelection.Ready, side: ConversationSide): Boolean =
-    side == ConversationSide.LOWER || languageStateManager.canTranslate(selection.target, selection.source)
+    side == ConversationSide.LOWER || languageStateManager.canSwapLanguages(resolvedSource(selection), selection.target)
 
   private fun ensureInputSide(selection: MainSelection.Ready) {
     if (!canUseSide(selection, _activeInputSide.value)) _activeInputSide.value = ConversationSide.LOWER
   }
 
-  private fun syncDraftLanguages(previous: MainSelection, next: MainSelection, preserveLower: Boolean = false) {
+  private fun syncDraftLanguages(
+    previous: MainSelection,
+    next: MainSelection,
+    preserveLower: Boolean = false,
+    preserveUpper: Boolean = false,
+  ) {
     if (history == null || next !is MainSelection.Ready) return
     val oldSelection = draftSelection ?: previous as? MainSelection.Ready
     draftSelection = next
     if (oldSelection == null) return
     for (side in ConversationSide.entries) {
-      val old = textLanguages(oldSelection, side).first
-      val new = textLanguages(next, side).first
-      if (old.code == new.code || preserveLower && side == ConversationSide.LOWER) continue
-      savedDrafts[side to old.code] = draft(side)
-      setDraft(side, savedDrafts.remove(side to new.code) ?: ConversationDraft())
+      val old = if (side == ConversationSide.UPPER) oldSelection.target else oldSelection.source
+      val new = if (side == ConversationSide.UPPER) next.target else next.source
+      val preserve = if (side == ConversationSide.LOWER) preserveLower else preserveUpper
+      if (old.code == new.code || (preserve && draft(side).text.isNotBlank())) continue
+      savedDrafts.save(side, old.code, draft(side))
+      setDraft(side, savedDrafts.restore(side, new.code) ?: ConversationDraft())
       if (side == ConversationSide.LOWER && _input.value is MainInput.Text) {
         _input.value = MainInput.Text(lowerDraft.text)
         detection.value = null
@@ -551,29 +660,22 @@ class TranslationSession(
   private fun setText(
     text: String,
     selection: MainSelection.Ready,
+    pasted: Boolean,
   ) {
     if (history != null) {
-      if (activateConversationSide(ConversationSide.LOWER)) editConversationText(ConversationSide.LOWER, text)
+      if (activateConversationSide(ConversationSide.LOWER)) editConversationText(ConversationSide.LOWER, text, pasted = pasted)
       return
     }
     val current = _input.value
     if (current is MainInput.Text && current.text == text) return
+    setDraft(ConversationSide.LOWER, ConversationDraft(text = text))
     val typed = MainInput.Text(text)
     ocrCache = null
     _input.value = typed
-    if (text.isBlank()) {
-      detection.value = null
-      retranslate(selection)
-      return
-    }
-    // The run before this one may have changed the source.
-    val version = invalidateRequest()
-    runs.update {
-      val resolved = withDetectedSource(text, currentPair("typed text"), version)
-      if (version == requestVersion) {
-        translate(typed, resolved, text, ConversationSide.LOWER, draft(ConversationSide.LOWER), version)
-      }
-    }
+    _output.value = null
+    _textIssue.value = null
+    detection.value = null
+    retranslate(selection, debounce = !pasted && text.isNotBlank())
   }
 
   private fun editAsText(
@@ -582,22 +684,25 @@ class TranslationSession(
     selection: MainSelection.Ready,
   ) {
     if (history != null) {
-      val next = if (language == selection.source) selection else selectionRules().withSource(selection, language, FromLangChange.MovePreviousToTarget)
-      if (next != selection) _isAutoSource.value = false
-      syncDraftLanguages(selection, next)
+      val next = selection.copy(source = language)
+      _isAutoSource.value = false
+      detection.value = null
+      savedDrafts.save(ConversationSide.LOWER, selection.source.code, lowerDraft)
+      draftSelection = next
       _selection.value = next
       setDraft(ConversationSide.LOWER, ConversationDraft(text = text, historyEligible = false))
       resetInput(MainInput.Text(text))
       retranslate(next)
       return
     }
+    setDraft(ConversationSide.LOWER, ConversationDraft(text = text, historyEligible = false))
     resetInput(MainInput.Text(text))
+    _isAutoSource.value = false
     if (language == selection.source) {
       select(selection)
       return
     }
-    _isAutoSource.value = false
-    select(selectionRules().withSource(selection, language, FromLangChange.MovePreviousToTarget))
+    select(selection.copy(source = language), preserveCurrent = true)
   }
 
   private fun removeTab(
@@ -631,9 +736,13 @@ class TranslationSession(
     }
   }
 
-  private fun select(next: MainSelection.Ready) {
+  private fun select(next: MainSelection.Ready, preserveCurrent: Boolean = false) {
     history?.flush()
-    syncDraftLanguages(_selection.value, next)
+    syncDraftLanguages(
+      _selection.value, next,
+      preserveLower = preserveCurrent,
+      preserveUpper = preserveCurrent && _activeInputSide.value == ConversationSide.UPPER,
+    )
     _selection.value = next
     ensureInputSide(next)
     _output.value = null
@@ -647,11 +756,14 @@ class TranslationSession(
     ocrCache = null
     _input.value = next
     _output.value = null
+    _textIssue.value = null
     detection.value = null
   }
 
   private fun invalidateRequest(): Long {
     history?.cancel()
+    undoClear = null
+    _canUndoClear.value = false
     requestVersion += 1
     return requestVersion
   }
@@ -661,43 +773,39 @@ class TranslationSession(
     runs.replace { block(version) }
   }
 
-  private fun currentPair(request: String): MainSelection.Ready {
-    val selection = _selection.value
-    check(selection is MainSelection.Ready) { "$request needs a language pair but none is selected" }
-    return selection
-  }
 
-  private fun retranslate(selection: MainSelection.Ready) {
+  private fun retranslate(selection: MainSelection.Ready, debounce: Boolean = false) {
     val input = _input.value
     val side = _activeInputSide.value
     val current = draft(side)
+    _output.value = null
+    _textIssue.value = null
     replaceRun { version ->
+      if (input is MainInput.Text && current.composing) return@replaceRun
+      if (debounce) delay(300)
       val text = if (side == ConversationSide.UPPER) current.text else input.text
-      val resolved =
-        if (side == ConversationSide.LOWER) {
-          withDetectedSource(text, selection, version)
-        } else {
-          selection
-        }
-      if (version == requestVersion) translate(input, resolved, text, side, current, version)
+      if (side == ConversationSide.LOWER && input is MainInput.Text) {
+        refreshDetection(text, selection, version)
+      }
+      if (version == requestVersion) translate(input, selection, text, side, current, version)
     }
   }
 
-  private suspend fun withDetectedSource(
+  private suspend fun refreshDetection(
     text: String,
     selection: MainSelection.Ready,
     version: Long,
-  ): MainSelection.Ready {
-    if (settingsManager.settings.value.disableCLD) return selection
+  ) {
+    if (settingsManager.settings.value.disableCLD) return
+    if (_isAutoSource.value && text.isNotBlank()) _textIssue.value = TextIssue(TextIssueKind.Detecting)
     val detected =
       if (text.isBlank()) {
         null
       } else {
         detectLanguage(text, selection)
       }
-    if (version != requestVersion) return selection
-    detection.value = refreshedDetection(detection.value, text, detected)
-    return withAutoSource(selection)
+    if (version != requestVersion || settingsManager.settings.value.disableCLD) return
+    detection.value = refreshedDetection(text, detected)
   }
 
   // Under Auto the selected source is whatever was there before, so it says nothing about the text.
@@ -711,22 +819,15 @@ class TranslationSession(
       languageStateManager.languageState.value.allLanguages(),
     )
 
-  // A model fed a script it wasn't trained on copies its input to the output.
-  private suspend fun isUnusableAutoSource(
-    selection: MainSelection.Ready,
-    text: String,
-  ): Boolean =
-    _isAutoSource.value &&
-      detection.value?.language != selection.target &&
-      !translationCoordinator.mayBeWrittenIn(selection.source, text)
 
-  private fun withAutoSource(selection: MainSelection.Ready): MainSelection.Ready {
-    val source = detection.value?.language?.takeIf { _isAutoSource.value && canBeSource(it) }
-    if (source == null || source == selection.target) return selection
-    return selectionRules().normalized(source, selection.targets).also { next ->
-      syncDraftLanguages(selection, next, preserveLower = true)
-      _selection.value = next
+  private suspend fun directionIssue(from: Language, to: Language): TextIssue? {
+    val catalog = languageStateManager.catalog.value
+    val issue = textDirectionIssue(from, to, languageStateManager.languageState.value, canTranslate = catalog::canTranslate)
+    val missing = issue?.missing ?: return issue
+    val downloadable = withContext(Dispatchers.IO) {
+      catalog.planDownload(missing.code, Feature.CORE)?.tasks?.isNotEmpty() == true
     }
+    return issue.withDownloadAvailability(downloadable)
   }
 
   private suspend fun translate(
@@ -739,25 +840,41 @@ class TranslationSession(
   ) {
     when (input) {
       is MainInput.Text -> {
-        val from =
-          if (side == ConversationSide.LOWER) {
-            inputLanguage(selection, _isAutoSource.value, detection.value?.language)
-          } else {
-            textLanguages(selection, side).first
-          }
-        val to = textLanguages(selection, side).second
-        if (side == ConversationSide.UPPER && !canUseSide(selection, side)) return
-        if (isUnusableAutoSource(selection, text)) {
-          if (version == requestVersion) _output.value = null
+        if (text.isBlank()) {
+          _output.value = null
+          _textIssue.value = null
           return
         }
+        if (text.none { it.isLetter() }) {
+          _output.value = null
+          _textIssue.value = TextIssue(TextIssueKind.NoTranslation)
+          return
+        }
+        if (side == ConversationSide.LOWER && _isAutoSource.value && detection.value == null) {
+          _output.value = null
+          _textIssue.value = TextIssue(TextIssueKind.Uncertain)
+          return
+        }
+        val (from, to) = textLanguages(selection, side)
+        if (side == ConversationSide.UPPER && !canUseSide(selection, side)) return
+        val issue = directionIssue(from, to)
+        if (version != requestVersion) return
+        if (issue != null) {
+          _textIssue.value = issue
+          return
+        }
+        _textIssue.value = TextIssue(TextIssueKind.Translating, from, to)
         val result = translationCoordinator.translateText(from, to, text.trim())
         if (version != requestVersion) return
         when (result) {
-          is TranslationResult.Success -> publishText(result.result, version, side, draft, from, to)
+          is TranslationResult.Success -> {
+            _textIssue.value = null
+            publishText(result.result, version, side, draft, from, to)
+          }
           is TranslationResult.Error -> {
             _output.value = null
-            uiEvents.send(UiEvent.ShowToast(appContext.getString(R.string.translation_error, result.message)))
+            _textIssue.value = TextIssue(TextIssueKind.Failed, from, to)
+            Log.w("TranslationSession", "Translation failed: ${result.message}")
           }
         }
       }
@@ -778,40 +895,30 @@ class TranslationSession(
     _output.value = result
     val recorder = history ?: return
     if (_input.value !is MainInput.Text || draft.composing || draft.text.isBlank() || result.translated.isBlank()) return
-    successfulDrafts[side] = draft.id to draft.revision
     if (!draft.historyEligible) return
-    recorder.schedule(HistoryTranslation(draft.id, from.code, to.code, draft.text, result.translated)) {
+    recorder.schedule(HistoryTranslation(draft.id, from.code, to.code, draft.text, result.translated), draft.revision) {
       version == requestVersion && _activeInputSide.value == side && draft == this.draft(side)
     }
   }
 
-  private suspend fun translateInitialText(
-    text: String,
-    start: MainSelection.Ready,
-    version: Long,
-  ) {
-    val detected =
-      if (!settingsManager.settings.value.disableCLD) {
-        detectLanguage(text, start)
-      } else {
-        null
-      }
-    if (version != requestVersion) return
-    detection.value = detected?.let { LanguageDetection(it, text.length) }
-    if (detected != null && !canBeSource(detected)) return
-    val selection = detected?.let { selectionRules().normalized(it, start.targets) } ?: start
-    syncDraftLanguages(start, selection, preserveLower = true)
-    _selection.value = selection
-    if (isUnusableAutoSource(selection, text)) return
-    val translated = translationCoordinator.translateText(selection.source, selection.target, text)
-    if (version == requestVersion) _output.value = (translated as? TranslationResult.Success)?.result
-  }
 
   private suspend fun runImageTranslation(
     image: MainInput.Image,
     selection: MainSelection.Ready,
     version: Long,
   ) {
+    if (!_isAutoSource.value) {
+      val issue = directionIssue(selection.source, selection.target)
+      if (version != requestVersion) return
+      if (issue != null) {
+        if (version == requestVersion) {
+          _textIssue.value = issue
+          _input.value = image.copy(display = image.original, words = null)
+          _output.value = null
+        }
+        return
+      }
+    }
     val run = ImageRun()
     activeImageRun.value = run
     try {
@@ -878,8 +985,6 @@ class TranslationSession(
         ocrImage = result.ocrImage,
       )
   }
-
-  private fun canBeSource(language: Language): Boolean = languageStateManager.languageState.value.canBeSource(language)
 
   private fun selectionRules(availability: LanguageAvailabilityState = languageStateManager.languageState.value) =
     MainSelectionRules(

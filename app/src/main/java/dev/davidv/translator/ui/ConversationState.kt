@@ -22,6 +22,21 @@ internal data class ConversationDraft(
   val historyEligible: Boolean = true,
 )
 
+// A correction can bring a second draft into a language that already has one.
+internal class DraftCache {
+  private val drafts = mutableMapOf<Pair<ConversationSide, String>, ArrayDeque<ConversationDraft>>()
+
+  fun save(side: ConversationSide, code: String, draft: ConversationDraft) {
+    if (draft.text.isBlank()) return
+    val queue = drafts.getOrPut(side to code) { ArrayDeque() }
+    queue.removeAll { it.id == draft.id }
+    queue.addLast(draft.copy(composing = false))
+  }
+
+  fun restore(side: ConversationSide, code: String): ConversationDraft? =
+    drafts[side to code]?.removeFirstOrNull()
+}
+
 data class ConversationSpeechRequest internal constructor(
   val side: ConversationSide,
   val fromCode: String,
@@ -37,17 +52,23 @@ internal class ConversationHistoryRecorder(
 ) {
   private data class RecordKey(val draftId: String, val fromCode: String, val toCode: String)
 
-  private val writes = Channel<HistoryTranslation>(Channel.UNLIMITED)
+  private data class Write(val translation: HistoryTranslation, val revision: Long)
+
+  private val writes = Channel<Write>(Channel.UNLIMITED)
+  private val saved = linkedMapOf<String, Long>()
+  fun isSaved(draft: ConversationDraft): Boolean = saved[draft.id] == draft.revision
   private val previousIds = mutableMapOf<RecordKey, String>()
-  private var pending: HistoryTranslation? = null
+  private var pending: Write? = null
   private var timer: Job? = null
 
   init {
     scope.launch {
-      for (result in writes) {
+      for ((result, revision) in writes) {
         val key = RecordKey(result.draftId, result.fromCode, result.toCode)
         try {
           previousIds[key] = store.save(result, previousIds[key])
+          saved[result.draftId] = revision
+          if (saved.size > 400) saved.remove(saved.keys.first())
           if (previousIds.size > 400) previousIds.remove(previousIds.keys.first())
         } catch (e: IOException) {
           Log.w("TranslationHistory", "Could not save translation history")
@@ -58,9 +79,9 @@ internal class ConversationHistoryRecorder(
     }
   }
 
-  fun schedule(result: HistoryTranslation, isCurrent: () -> Boolean) {
+  fun schedule(result: HistoryTranslation, revision: Long, isCurrent: () -> Boolean) {
     cancel()
-    pending = result
+    pending = Write(result, revision)
     timer =
       scope.launch {
         delay(900)

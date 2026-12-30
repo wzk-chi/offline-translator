@@ -224,6 +224,34 @@ class TranslatorViewModel(
     _pendingSharedImage.trySend(uri)
   }
 
+  data class SharedTextRequest(val text: String, val mode: LaunchMode?)
+  private val _pendingSharedText = MutableStateFlow<SharedTextRequest?>(null)
+  val pendingSharedText: StateFlow<SharedTextRequest?> = _pendingSharedText.asStateFlow()
+
+  fun receiveSharedText(text: String, mode: LaunchMode? = null) {
+    if (translation.needsShareConfirmation()) {
+      _pendingSharedText.value = SharedTextRequest(text, mode)
+      return
+    }
+    _pendingSharedText.value = null
+    acceptSharedText(SharedTextRequest(text, mode))
+  }
+
+  fun resolveSharedText(accept: Boolean) {
+    val request = _pendingSharedText.value ?: return
+    _pendingSharedText.value = null
+    if (accept) acceptSharedText(request)
+  }
+
+  private fun acceptSharedText(request: SharedTextRequest) {
+    dictation.cancel()
+    if (request.mode != null) {
+      _currentLaunchMode.value = request.mode
+      _modalVisible.value = true
+    }
+    translation.receiveSharedText(request.text)
+  }
+
   fun deliverInitialShare(image: Uri?, document: Uri?) {
     if (initialShareDelivered) return
     initialShareDelivered = true

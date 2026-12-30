@@ -31,6 +31,7 @@ sealed class TranslatorMessage {
 
   data class TextInput(
     val text: String,
+    val pasted: Boolean = false,
   ) : TranslatorMessage(),
     PairMessage
 

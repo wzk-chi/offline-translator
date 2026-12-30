@@ -116,7 +116,7 @@ fun pasteFromClipboard(
   val text = clipData.getItemAt(0).text?.toString() ?: ""
   val trimmed = text.trim()
   if (!isWebUrl(trimmed)) {
-    onMessage(TranslatorMessage.TextInput(text))
+    onMessage(TranslatorMessage.TextInput(text, pasted = true))
     return
   }
   if (isSupportedDocumentUrl(trimmed)) {

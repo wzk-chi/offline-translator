@@ -18,6 +18,9 @@
 package dev.davidv.translator.ui
 
 import dev.davidv.translator.Language
+import dev.davidv.translator.LangAvailability
+import dev.davidv.translator.LanguageAvailabilityEntry
+import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.MainSelection
 import dev.davidv.translator.Script
 import dev.davidv.translator.TargetTabs
@@ -68,20 +71,19 @@ class SessionTransitionsTest {
 
   @Test
   fun `a fresh detection replaces the prior one`() {
-    val prior = LanguageDetection(es, 10)
-    assertEquals(LanguageDetection(fr, 4), refreshedDetection(prior, "abcd", fr))
+    assertEquals(LanguageDetection(fr, 4), refreshedDetection("abcd", fr))
   }
 
   @Test
-  fun `an inconclusive detection keeps the prior one while the text is as long`() {
-    val prior = LanguageDetection(es, 4)
-    assertEquals(prior, refreshedDetection(prior, "abcde", null))
-    assertEquals(null, refreshedDetection(prior, "abc", null))
+  fun `an inconclusive detection clears the prior result for any replacement length`() {
+    assertEquals(null, refreshedDetection("abcde", null))
+    assertEquals(null, refreshedDetection("abcd", null))
+    assertEquals(null, refreshedDetection("abc", null))
   }
 
   @Test
   fun `blank text drops the detection`() {
-    assertEquals(null, refreshedDetection(LanguageDetection(es, 0), " ", fr))
+    assertEquals(null, refreshedDetection(" ", fr))
   }
 
   @Test
@@ -96,6 +98,90 @@ class SessionTransitionsTest {
   fun `a source picked by hand wins over the detected language`() {
     val pair = MainSelection.Ready(es, TargetTabs.of(fr))
     assertEquals(es, inputLanguage(pair, isAutoSource = false, detected = fr))
+  }
+
+  @Test
+  fun `same language is reported without asking the engine`() {
+    val issue = textDirectionIssue(es, es, LanguageAvailabilityState()) { _, _ -> error("unexpected lookup") }
+    assertEquals(TextIssue(TextIssueKind.SameLanguage, es, es), issue)
+  }
+
+  @Test
+  fun `installed model without the source direction is unsupported`() {
+    val state = LanguageAvailabilityState(
+      availableLanguages = listOf(
+        LanguageAvailabilityEntry(es, LangAvailability(true, false, false, false)),
+        LanguageAvailabilityEntry(fr, LangAvailability(true, true, false, false)),
+      ),
+    )
+    assertEquals(
+      TextIssue(TextIssueKind.Unsupported, es, fr),
+      textDirectionIssue(es, fr, state) { _, _ -> false },
+    )
+    assertEquals(null, textDirectionIssue(fr, es, state) { _, _ -> true })
+  }
+
+  @Test
+  fun `missing model can be downloaded`() {
+    val state = LanguageAvailabilityState(
+      availableLanguages = listOf(
+        LanguageAvailabilityEntry(es, LangAvailability(false, false, false, false)),
+        LanguageAvailabilityEntry(fr, LangAvailability(true, true, false, false)),
+      ),
+    )
+    assertEquals(
+      TextIssue(TextIssueKind.MissingModel, es, fr, es),
+      textDirectionIssue(es, fr, state) { _, _ -> false },
+    )
+    assertEquals(
+      TextIssue(TextIssueKind.Unsupported, es, fr),
+      textDirectionIssue(es, fr, state) { _, _ -> false }?.withDownloadAvailability(false),
+    )
+  }
+
+  @Test
+  fun `new shares replace previews but protect edited input without a history result`() {
+    val preview = ConversationDraft(text = "hello", historyEligible = false)
+    val edited = preview.copy(historyEligible = true)
+    assertEquals(false, preview.needsReplacementConfirmation(saved = false))
+    assertEquals(true, edited.needsReplacementConfirmation(saved = false))
+    assertEquals(false, edited.needsReplacementConfirmation(saved = true))
+  }
+
+  @Test
+  fun `a correction cannot overwrite the earlier draft in the same language`() {
+    val cache = DraftCache()
+    val side = ConversationSide.LOWER
+    val first = ConversationDraft(text = "first")
+    val second = ConversationDraft(text = "second")
+    cache.save(side, "es", first)
+    cache.save(side, "es", second)
+    cache.save(side, "es", ConversationDraft())
+    assertEquals(null, cache.restore(ConversationSide.UPPER, "es"))
+    assertEquals(first, cache.restore(side, "es"))
+    assertEquals(second, cache.restore(side, "es"))
+    assertEquals(null, cache.restore(side, "es"))
+  }
+
+  @Test
+  fun `auto text detection leaves the base direction available after clearing`() {
+    val pair = MainSelection.Ready(es, TargetTabs.of(fr))
+    val detected = lang("de")
+    assertEquals(detected, inputLanguage(pair, true, detected))
+    assertEquals(es, inputLanguage(pair, true, null))
+    assertEquals(fr, pair.target)
+  }
+
+  @Test
+  fun `dictionary and voice updates do not change the translation models`() {
+    fun state(files: LangAvailability) = LanguageAvailabilityState(
+      availableLanguages = listOf(LanguageAvailabilityEntry(es, files)),
+    )
+    val files = LangAvailability(true, true, false, false)
+    assertEquals(
+      state(files).translationFiles(es),
+      state(files.copy(dictionaryFiles = true, ttsFiles = true)).translationFiles(es),
+    )
   }
 
   @Test

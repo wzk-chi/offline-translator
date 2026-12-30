@@ -141,7 +141,7 @@ internal fun rememberConversationVoice(viewModel: TranslatorViewModel): Conversa
     AlertDialog(
       onDismissRequest = { replaceSide = null },
       title = { Text(stringResource(R.string.home_replace_draft)) },
-      text = { Text(stringResource(R.string.home_replace_draft_description)) },
+      text = { Text(stringResource(R.string.voice_replace_unsaved)) },
       confirmButton = {
         TextButton(onClick = {
           replaceSide = null
@@ -154,7 +154,7 @@ internal fun rememberConversationVoice(viewModel: TranslatorViewModel): Conversa
     )
   }
   return ConversationVoice(recognize != null, activeSide) { side ->
-    if (viewModel.translation.hasUntranslatedDraft(side)) replaceSide = side else start(side)
+    if (viewModel.translation.hasUnsavedDraft(side)) replaceSide = side else start(side)
   }
 }
 
@@ -180,11 +180,15 @@ internal fun ConversationMicRow(
         enabled = available,
         modifier = Modifier.size(if (compact || AppLayout.density == LayoutDensity.Compact) 40.dp else 52.dp),
       ) {
-        Icon(
-          painterResource(if (active) R.drawable.stop else R.drawable.mic),
-          contentDescription = stringResource(R.string.home_voice_in_language, language.localizedName()),
-          tint = if (available || active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Icon(
+            painterResource(if (active) R.drawable.stop else R.drawable.mic),
+            contentDescription = stringResource(R.string.home_voice_in_language, language.localizedName()),
+            tint = if (available || active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+          Text(language.code.substringBefore('_').uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
       }
     }
     if (leadingSources != null) Box(modifier = Modifier.align(Alignment.CenterStart)) { leadingSources() }
@@ -339,16 +343,22 @@ private fun HistoryTextRow(
 internal fun HistoryComposer(
   home: ConversationHome,
   voice: ConversationVoice,
+  language: Language,
   sourceMenu: @Composable () -> Unit,
 ) {
   val session = home.viewModel.translation
-  val language = home.selection.source
+  val canUndo by session.canUndoClear.collectAsState()
   AppCard(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StyledTextField(
           text = home.lowerText,
           onValueChange = {},
+          onPaste = { text ->
+            if (session.activateConversationSide(ConversationSide.LOWER)) {
+              session.editConversationText(ConversationSide.LOWER, text, pasted = true)
+            }
+          },
           onDraftChange = { text, composing ->
             if (session.activateConversationSide(ConversationSide.LOWER)) {
               session.editConversationText(ConversationSide.LOWER, text, composing)
@@ -361,11 +371,14 @@ internal fun HistoryComposer(
         )
         if (home.lowerText.isNotEmpty()) {
           IconButton(onClick = {
-            if (session.activateConversationSide(ConversationSide.LOWER)) session.editConversationText(ConversationSide.LOWER, "")
+            if (session.activateConversationSide(ConversationSide.LOWER)) session.clearInput()
           }) {
             Icon(painterResource(R.drawable.cancel), contentDescription = stringResource(R.string.a11y_clear_input))
           }
         }
+      }
+      if (canUndo) {
+        TextButton(onClick = session::undoClearInput) { Text(stringResource(R.string.text_undo)) }
       }
       ConversationMicRow(ConversationSide.LOWER, language, voice, compact = true, sourceMenu = sourceMenu)
     }

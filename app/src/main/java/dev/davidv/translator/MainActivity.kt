@@ -111,10 +111,12 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    textToTranslate = ""
     handleIntent(intent)
     // Warm start (activity already created): deliver straight to the ViewModel,
     // since onCreate's one-shot delivery has already run.
     if (::viewModel.isInitialized) {
+      if (textToTranslate.isNotBlank()) viewModel.receiveSharedText(textToTranslate)
       sharedImageUri?.let {
         viewModel.setSharedImageUri(it)
         sharedImageUri = null

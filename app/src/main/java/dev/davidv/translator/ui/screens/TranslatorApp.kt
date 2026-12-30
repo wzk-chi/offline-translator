@@ -391,6 +391,20 @@ fun TranslatorApp(
 
   // Collect ViewModel state
   val translation = viewModel.translation
+  val pendingSharedText by viewModel.pendingSharedText.collectAsState()
+  if (pendingSharedText != null) {
+    AlertDialog(
+      onDismissRequest = { viewModel.resolveSharedText(false) },
+      title = { Text(stringResource(R.string.shared_replace_title)) },
+      text = { Text(stringResource(R.string.shared_replace_description)) },
+      confirmButton = {
+        TextButton(onClick = { viewModel.resolveSharedText(true) }) { Text(stringResource(R.string.shared_replace_confirm)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { viewModel.resolveSharedText(false) }) { Text(stringResource(android.R.string.cancel)) }
+      },
+    )
+  }
   val input by translation.input.collectAsState()
   val inputTransliterated by translation.inputTransliterated.collectAsState()
   val output by translation.output.collectAsState()
@@ -410,6 +424,8 @@ fun TranslatorApp(
   val ocrReadingOrder by translation.ocrReadingOrder.collectAsState()
   val currentDetectedLanguage by translation.currentDetectedLanguage.collectAsState()
   val isAutoSource by translation.isAutoSource.collectAsState()
+  val textIssue by translation.textIssue.collectAsState()
+  val canUndoClear by translation.canUndoClear.collectAsState()
   val currentLaunchMode by viewModel.currentLaunchMode.collectAsState()
   val modalVisible by viewModel.modalVisible.collectAsState()
   val dictionary by viewModel.dictionary.state.collectAsState()
@@ -454,6 +470,7 @@ fun TranslatorApp(
         fileName = pending.displayName,
         fileSizeBytes = pending.sizeBytes,
         extension = pending.extension,
+        canTranslate = viewModel.languageStateManager::canTranslate,
         initialFrom = docSelection.source,
         initialTo = docSelection.target,
         sourceLanguages = languageState.sourceLanguages(),
@@ -622,7 +639,9 @@ fun TranslatorApp(
           val popupSelection = selection
           val popupInputHidden =
             currentLaunchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal && input !is MainInput.Image
-          if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" && popupSelection is MainSelection.Ready) {
+          if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" &&
+            popupSelection is MainSelection.Ready && !(isAutoSource && textIssue != null)
+          ) {
             DetectedLanguageSection(
               detectedLanguage = currentDetectedLanguage,
               from = popupSelection.source,
@@ -730,10 +749,13 @@ fun TranslatorApp(
                   val conversationEnabled = viewModel.hasConversationHome && currentLaunchMode == LaunchMode.Normal
                   val upperInput = conversationEnabled && conversationSide == ConversationSide.UPPER
                   val currentFrom = if (upperInput) mainSelection.target else mainSelection.source
-                  val currentTo = if (upperInput) mainSelection.source else mainSelection.target
-                  val canSwap = viewModel.languageStateManager.canSwapLanguages(mainSelection.source, mainSelection.target)
+                  val textSource = inputLanguage(mainSelection, isAutoSource && input is MainInput.Text, currentDetectedLanguage)
+                  val currentTo = if (upperInput) textSource else mainSelection.target
+                  val swapSource = if (isAutoSource) currentDetectedLanguage else mainSelection.source
+                  val canSwap = swapSource != null &&
+                    viewModel.languageStateManager.canSwapLanguages(swapSource, mainSelection.target)
                   val currentInputLanguage =
-                    if (upperInput) currentFrom else inputLanguage(mainSelection, isAutoSource, currentDetectedLanguage)
+                    if (upperInput) currentFrom else textSource
                   val availableSourceTtsVoices = ttsVoicesByLanguage[currentInputLanguage.code].orEmpty()
                   val selectedSourceTtsVoiceName =
                     parseVoiceOverride(settings.ttsVoiceOverrides[currentInputLanguage.code])
@@ -842,8 +864,8 @@ fun TranslatorApp(
                       VoiceInput(
                         spoken =
                           spokenLanguage(
-                            source = currentFrom,
-                            isAutoSource = isAutoSource,
+                            source = currentInputLanguage,
+                            isAutoSource = isAutoSource && !upperInput,
                             canListenTo =
                               languageState.sourceLanguages().filter {
                                 languageState.availabilityFor(it)?.asrFiles == true
@@ -856,6 +878,10 @@ fun TranslatorApp(
                     launchMode = currentLaunchMode,
                     pendingSharedImage = viewModel.pendingSharedImage,
                     isAutoSource = isAutoSource,
+                    textIssue = textIssue,
+                    canUndoClear = canUndoClear,
+                    onRetryText = translation::retryText,
+                    onUndoClear = translation::undoClearInput,
                     home =
                       if (conversationEnabled) {
                         ConversationHome(
@@ -864,7 +890,7 @@ fun TranslatorApp(
                           side = conversationSide,
                           lowerText = lowerDraft,
                           showingHistory = showHistory,
-                          canReverse = canSwap,
+                          canReverse = viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target),
                           onHistoryChange = changeHistory,
                         )
                       } else {
@@ -933,7 +959,8 @@ fun TranslatorApp(
                   from = currentFrom,
                   to = currentTo,
                   isAutoSource = isAutoSource,
-                  canSwap = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                  // Camera Auto has no confirmed source of its own.
+                  canSwap = !isAutoSource && viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
                   languageState = languageState,
                   languageMetadata = languageMetadata,
                   onMessage = viewModel::handleMessage,
