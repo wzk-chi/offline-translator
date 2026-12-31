@@ -149,8 +149,5 @@ fun overlayPickerLanguages(
       OverlayLanguageSide.SOURCE -> availability.sourceLanguages(requireOcr = true)
       OverlayLanguageSide.TARGET -> availability.targetLanguages()
     }
-  return languages.sortedWith(
-    compareByDescending<Language> { metadata[it]?.favorite ?: false }
-      .thenBy(languageNameComparator()) { it.localizedName() },
-  )
+  return languageMenuItems(languages, metadata).map { it.language }
 }

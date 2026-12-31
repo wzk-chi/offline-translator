@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,6 +94,8 @@ import dev.davidv.translator.nativeName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.DictionaryState
 import dev.davidv.translator.ui.ConversationSide
+import dev.davidv.translator.ui.forInputSide
+import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.SpeechState
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TextIssue
@@ -183,9 +184,7 @@ fun MainScreen(
   launchMode: LaunchMode,
   pendingSharedImage: Flow<android.net.Uri>? = null,
   textIssue: TextIssue? = null,
-  canUndoClear: Boolean = false,
   onRetryText: () -> Unit = {},
-  onUndoClear: () -> Unit = {},
   home: ConversationHome? = null,
 ) {
   var showFullScreenImage by remember { mutableStateOf(false) }
@@ -204,8 +203,8 @@ fun MainScreen(
       alternativesTarget = null
     }
   }
-  LaunchedEffect(hasTargetDictionary) {
-    if (!hasTargetDictionary && outputTapMode == OutputTapMode.Dictionary) {
+  LaunchedEffect(hasTargetDictionary, output == null) {
+    if ((!hasTargetDictionary || output == null) && outputTapMode == OutputTapMode.Dictionary) {
       outputTapMode = OutputTapMode.None
     }
   }
@@ -248,7 +247,6 @@ fun MainScreen(
       when (message) {
         is TranslatorMessage.TextInput ->
           state.viewModel.translation.editConversationText(state.side, message.text, pasted = message.pasted)
-        TranslatorMessage.ClearInput -> onMessage(message)
         else -> onMessage(message)
       }
     }
@@ -259,8 +257,8 @@ fun MainScreen(
         if (message is TranslatorMessage.SetImageUri || message is TranslatorMessage.SetDocumentPath) home?.onHistoryChange?.invoke(false)
         onMessage(message)
       },
-      from = baseFrom,
-      to = baseTo,
+      from = from,
+      to = to,
       pendingSharedImage = pendingSharedImage,
       onSharedImage = { home?.onHistoryChange?.invoke(false) },
     )
@@ -274,15 +272,18 @@ fun MainScreen(
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
   val layoutDensity = AppLayout.density
   val dimens = layoutDensity.dimens
+  val directionalMessage: (TranslatorMessage) -> Unit = { message ->
+    onMessage(message.forInputSide(home?.side ?: ConversationSide.LOWER))
+  }
   val languageRow: @Composable () -> Unit = {
     Box(modifier = Modifier.testTag("export-section:Language selection")) {
       LanguageSelectionRow(
-        from = baseFrom,
-        to = baseTo,
+        from = if (displayImage != null) from else baseFrom,
+        to = if (displayImage != null) to else baseTo,
         canSwap = canSwapLanguages,
         languageState = languageState,
         languageMetadata = languageMetadata,
-        onMessage = onMessage,
+        onMessage = if (displayImage != null) directionalMessage else onMessage,
         drawable =
           if (launchMode == LaunchMode.Normal) {
             Pair("Settings", R.drawable.settings)
@@ -301,8 +302,8 @@ fun MainScreen(
   }
   val sourceMenu: @Composable () -> Unit = {
     InputSourceMenu(
-      input = home?.lowerText ?: input,
-      from = baseFrom,
+      input = if (showingHistory) home?.lowerText ?: input else input,
+      from = if (showingHistory) baseFrom else from,
       voiceInput = voiceInput,
       actions = sourceActions,
       onCameraClick = openCamera,
@@ -366,7 +367,19 @@ fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
       ) {
         if (home != null) {
-          ConversationTopBar(showingHistory, home.onHistoryChange, onSettings)
+          ConversationTopBar(
+            showingHistory, home.onHistoryChange, onSettings,
+            flipped = flipped,
+            onFlip = if (displayImage != null) null else {
+              {
+                if (!flipped) {
+                  if (focusSide == ConversationSide.UPPER) focusSide = null
+                  upperFocus.finishEditing()
+                }
+                flipped = !flipped
+              }
+            },
+          )
         } else {
           languageRow()
         }
@@ -376,8 +389,8 @@ fun MainScreen(
           if (textIssue != null) {
             Box(Modifier.fillMaxWidth().heightIn(max = 128.dp)) {
               TextIssueContent(
-                textIssue, false, languageState, downloads, onMessage,
-                onDownload, onCancelDownload, onRetryText, onUndoClear,
+                textIssue, languageState, downloads, directionalMessage,
+                onDownload, onCancelDownload, onRetryText,
               )
             }
           }
@@ -419,9 +432,9 @@ fun MainScreen(
                     Box(modifier = Modifier.testTag("export-section:Detected language")) {
                       DetectedLanguageSection(
                         detectedLanguage = detectedLanguage,
-                        from = baseFrom,
+                        from = from,
                         languageState = languageState,
-                        onMessage = onMessage,
+                        onMessage = directionalMessage,
                         downloads = downloads,
                         onEvent = { event ->
                           when (event) {
@@ -490,8 +503,8 @@ fun MainScreen(
                 }
                 if (textIssue != null) {
                   TextIssueContent(
-                    textIssue, false, languageState, downloads, onMessage,
-                    onDownload, onCancelDownload, onRetryText, onUndoClear,
+                    textIssue, languageState, downloads, directionalMessage,
+                    onDownload, onCancelDownload, onRetryText,
                   )
                 }
                 detectedLanguageSection?.invoke()
@@ -521,53 +534,47 @@ fun MainScreen(
                   )
                 }
               }
-              val flipTools: @Composable RowScope.() -> Unit = {
-                ToolIconButton(
-                  iconRes = R.drawable.rotate_right,
-                  contentDescription = stringResource(if (flipped) R.string.home_reset_card else R.string.home_flip_card),
-                  active = flipped,
-                  onClick = {
-                    if (!flipped) {
-                      if (focusSide == ConversationSide.UPPER) focusSide = null
-                      upperFocus.finishEditing()
-                    }
-                    flipped = !flipped
-                  },
-                )
+              val prompt: (Boolean) -> String? = { upper ->
+                val side = if (upper) ConversationSide.UPPER else ConversationSide.LOWER
+                if (voice != null && voice.activeSide == side && voice.state == DictationState.Listening) {
+                  speechPrompt(if (upper) baseTo.code else baseFrom.code)
+                } else null
               }
               val cardFooter: @Composable (Boolean) -> Unit = { upper ->
                 if (home != null && voice != null) {
-                  if (upper) {
-                    ConversationMicRow(ConversationSide.UPPER, baseTo, voice, enabled = home.canReverse, compact = compact)
-                  } else if (compact) {
-                    ConversationMicRow(ConversationSide.LOWER, lowerVoiceLanguage, voice, compact = true, sourceMenu = sourceMenu)
-                  } else {
-                    ConversationMicRow(
-                      ConversationSide.LOWER,
-                      lowerVoiceLanguage,
-                      voice,
-                      leadingSources = {
-                        Row {
-                          ActionPillButton(R.drawable.camera, stringResource(R.string.a11y_source_camera), onClick = openCamera)
-                          ActionPillButton(R.drawable.gallery, stringResource(R.string.a11y_source_photos), onClick = sourceActions.pickPhotos)
-                        }
-                      },
-                      sourceMenu = {
-                        Row {
-                          ActionPillButton(R.drawable.draft, stringResource(R.string.a11y_source_document), onClick = sourceActions.pickDocs)
-                          if (settings.experimentalScreenTranslate) {
-                            ActionPillButton(
-                              R.drawable.videocam,
-                              stringResource(R.string.a11y_translate_screen_live),
-                              onClick = {
-                                sourceActions.startScreen()
-                              },
-                            )
-                          }
-                        }
-                      },
-                    )
+                  val side = if (upper) ConversationSide.UPPER else ConversationSide.LOWER
+                  val language = if (upper) baseTo else lowerVoiceLanguage
+                  val sources = home.side == side && !(upper && flipped)
+                  // Keep the same gesture handler when the keyboard changes the layout.
+                  val leading: @Composable () -> Unit = {
+                    Row {
+                      ActionPillButton(R.drawable.camera, stringResource(R.string.a11y_source_camera), onClick = openCamera)
+                      ActionPillButton(R.drawable.gallery, stringResource(R.string.a11y_source_photos), onClick = sourceActions.pickPhotos)
+                    }
                   }
+                  val trailing: @Composable () -> Unit = {
+                    Row {
+                      ActionPillButton(R.drawable.draft, stringResource(R.string.a11y_source_document), onClick = sourceActions.pickDocs)
+                      if (settings.experimentalScreenTranslate) {
+                        ActionPillButton(
+                          R.drawable.videocam,
+                          stringResource(R.string.a11y_translate_screen_live),
+                          onClick = sourceActions.startScreen,
+                        )
+                      }
+                    }
+                  }
+                  ConversationMicRow(
+                    side, language, voice,
+                    enabled = !upper || home.canReverse,
+                    compact = compact,
+                    leadingSources = if (sources && !compact) leading else null,
+                    sourceMenu = when {
+                      !sources -> null
+                      compact -> sourceMenu
+                      else -> trailing
+                    },
+                  )
                 }
               }
               val inputPanel: @Composable (Modifier, Boolean) -> Unit = { paneModifier, upper ->
@@ -604,7 +611,7 @@ fun MainScreen(
                   detectedSection = detectedLanguageSection.takeUnless { upper },
                   modifier = paneModifier.testTag("export-section:Input"),
                   header = if (home != null) { { panelHeader(upper, false, inputLanguage) } } else null,
-                  extraTools = if (upper && home != null) flipTools else null,
+                  listeningPrompt = prompt(upper),
                   footer = if (home != null) { { cardFooter(upper) } } else null,
                   onDraftChange = home?.let { state ->
                     { text, composing -> state.viewModel.translation.editConversationText(state.side, text, composing) }
@@ -615,19 +622,28 @@ fun MainScreen(
                 TranslationField(
                   text = output,
                   emptyContent =
-                    if (textIssue != null || canUndoClear) {
+                    if (textIssue != null) {
                       {
                         TextIssueContent(
-                          textIssue, canUndoClear, languageState, downloads, onMessage,
-                          onDownload, onCancelDownload, onRetryText, onUndoClear,
+                          textIssue, languageState, downloads, directionalMessage,
+                          onDownload, onCancelDownload, onRetryText,
                         )
                       }
                     } else null,
                   modifier = paneModifier.testTag("export-section:Output"),
                   label = to.localizedName(),
                   header = if (home != null || settings.multiTargetEnabled) { { panelHeader(upper, true, to) } } else null,
-                  extraTools = if (upper && home != null) flipTools else null,
+                  listeningPrompt = prompt(upper),
                   footer = if (home != null) { { cardFooter(upper) } } else null,
+                  extraTools = if (home == null) null else {
+                    {
+                      ToolIconButton(
+                        iconRes = R.drawable.cancel,
+                        contentDescription = stringResource(R.string.a11y_clear_input),
+                        onClick = { onMessage(TranslatorMessage.ClearInput) },
+                      )
+                    }
+                  },
                   onTapToEdit = if (upper && flipped) null else editOtherSide,
                   textStyle =
                     MaterialTheme.typography.bodyLarge.copy(

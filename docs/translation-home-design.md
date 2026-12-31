@@ -39,9 +39,9 @@
 
 文字操作集中在各卡片标题右侧，跟随卡片当前显示的内容。两边都有朗读、查词。译文侧提供其他译法和复制，原文侧提供清空及适用的粘贴。长按朗读可调语速和声音，朗读使用当前文字的实际语言。原文和译文的音译、多目标标签、自动检测及缺少词典或语音包时的入口复用现有能力。
 
-上方卡片右侧工具区提供翻转图标，翻转后同一按钮仍可点回。上下两张卡片的底部各放一个居中的圆形麦克风，图标、大小和状态保持一致，提供对应语言的无障碍说明。相机、相册、文档和已开启的实时屏幕翻译入口随下方输入工具区呈现。空间不足时优先保留文字区和麦克风，其余输入来源可进入现有的紧凑菜单。
+翻转图标位于顶栏页面选择按钮左侧，翻转后同一按钮仍可点回。两张卡片的 × 都可清空本次原文和译文，清空后不提示撤销。中文译文不显示拼音。上下两张卡片的底部各放一个居中的圆形麦克风，图标、大小和状态保持一致，提供对应语言的无障碍说明。相机、相册、文档和已开启的实时屏幕翻译入口跟随当前原文卡片，上方翻转后仅允许用语音输入。空间不足时优先保留文字区和麦克风，其余输入来源可进入现有的紧凑菜单。
 
-上下麦克风分别使用对应的语言开启识别。已成功的译文先归档，尚无译文的非空草稿需要确认替换。语音识别成功后，把整句放进该侧草稿并翻译到另一侧，取消或空结果保留当前内容。同一时间只接收一次语音请求，回调校验发起侧、语言、请求版本及草稿版本。
+麦克风按钮只显示图标。按住时在对应卡片内用该侧语言显示“请说话，松开结束。”，松手后结束识别。已成功的译文先归档，尚无译文的非空草稿需要确认替换。语音识别成功后，把整句放进该侧草稿并翻译到另一侧，取消或空结果保留当前内容。同一时间只接收一次语音请求，回调校验发起侧、语言、请求版本及草稿版本。
 
 首版给现有 `RecognizerIntent` 入口增加语言参数和返回文本回调，由设备的识别界面处理听写及取消。原型中的方块表示正在录音，实际的录音控制由系统识别界面提供。语音是否可用取决于设备上的识别服务，识别结果仍交给应用现有的本地翻译引擎处理。
 
@@ -70,8 +70,8 @@
 [TranslatorApp.kt](../app/src/main/java/dev/davidv/translator/ui/screens/TranslatorApp.kt) 现有主路由已集中收集会话状态，并向 [MainScreen.kt](../app/src/main/java/dev/davidv/translator/ui/screens/MainScreen.kt) 注入语言、下载、朗读、词典和文档操作。首版在该路由下增加页面选择，在同一个 `Scaffold` 中切换翻译主体和历史主体。
 
 - 从 [LanguageSelectionRow.kt](../app/src/main/java/dev/davidv/translator/ui/components/LanguageSelectionRow.kt) 中复用两个语言选择器和交换按钮。全屏底栏使用只包含语言控制的布局，设置齿轮放入顶部栏。浏览器等其他调用方仍可使用带末端操作的样式。
-- 复用 `TranslationCard`、[InputSection.kt](../app/src/main/java/dev/davidv/translator/ui/components/InputSection.kt) 和 [TranslationField.kt](../app/src/main/java/dev/davidv/translator/ui/components/TranslationField.kt)。由卡片所在位置决定尺寸、翻转和输入来源，由当前文字角色决定显示输入组件还是译文组件。
-- 上方卡片使用一层 `graphicsLayer` 的 `rotationZ`。工具栏、正文和麦克风都放在这层内部，翻转按键也随卡片换到对应位置。给两张卡片分别保留焦点控制器和稳定的组件标识，切换编辑侧后等上方文本框绑定再请求焦点。优先复用 [StyledTextField.kt](../app/src/main/java/dev/davidv/translator/ui/components/StyledTextField.kt) 的 EditText 及键盘逻辑。
+- 复用 `TranslationCard`、[InputSection.kt](../app/src/main/java/dev/davidv/translator/ui/components/InputSection.kt) 和 [TranslationField.kt](../app/src/main/java/dev/davidv/translator/ui/components/TranslationField.kt)。由卡片所在位置决定尺寸和翻转，由当前文字角色决定显示输入组件还是译文组件。
+- 上方卡片使用一层 `graphicsLayer` 的 `rotationZ`。工具栏、正文和麦克风都放在这层内部，翻转按键留在顶栏。给两张卡片分别保留焦点控制器和稳定的组件标识，切换编辑侧后等上方文本框绑定再请求焦点。优先复用 [StyledTextField.kt](../app/src/main/java/dev/davidv/translator/ui/components/StyledTextField.kt) 的 EditText 及键盘逻辑。
 - 分隔比例按上方卡片的可见高度计算，手指往下拖时上方卡片变高。复用 `mainInputSplit` 存储下方卡片的比例，读取和写回时用 `1 - 比例` 换算，无需迁移已有偏好。
 
 ### 会话方向与请求

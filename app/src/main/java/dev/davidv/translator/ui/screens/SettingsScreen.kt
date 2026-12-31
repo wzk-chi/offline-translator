@@ -97,10 +97,10 @@ import dev.davidv.translator.accessibilityOverlay.isAccessibilityServiceOffered
 import dev.davidv.translator.accessibilityOverlay.setAccessibilityServiceOffered
 import dev.davidv.translator.inFlightProgress
 import dev.davidv.translator.labelRes
-import dev.davidv.translator.languageNameComparator
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.components.AppCard
+import dev.davidv.translator.ui.components.rememberLanguageMenuItems
 import dev.davidv.translator.ui.theme.LocalAppSurfaces
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import kotlinx.coroutines.Dispatchers
@@ -252,10 +252,6 @@ private fun LanguageDropdown(
   onLanguageSelected: (Language) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
-  val languagesByDisplayName =
-    remember(availableLanguages) {
-      availableLanguages.sortedWith(compareBy(languageNameComparator()) { it.localizedName() })
-    }
 
   Text(
     text = label,
@@ -283,9 +279,9 @@ private fun LanguageDropdown(
       expanded = expanded,
       onDismissRequest = { expanded = false },
     ) {
-      languagesByDisplayName.forEach { language ->
+      rememberLanguageMenuItems(availableLanguages).forEach { (language, name) ->
         DropdownMenuItem(
-          text = { Text(language.localizedName()) },
+          text = { Text(name) },
           onClick = {
             onLanguageSelected(language)
             expanded = false
@@ -633,7 +629,7 @@ fun SettingsScreen(
 
           WebTranslatorAssetRow(
             label = stringResource(R.string.settings_adblock_support),
-            secondaryLabel = formatSize(catalog.supportSizeBytesByKind("adblock")),
+            secondaryLabel = formatSize(remember(catalog) { catalog.supportSizeBytesByKind("adblock") }),
             installed = adblockInstalled,
             downloadStatus = adblockDownload,
             onDownload = onDownloadAdblockSupport,

@@ -51,17 +51,15 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun TextIssueContent(
-  issue: TextIssue?,
-  canUndoClear: Boolean,
+  issue: TextIssue,
   languages: LanguageAvailabilityState,
   downloads: Map<DownloadId, DownloadStatus>,
   onMessage: (TranslatorMessage) -> Unit,
   onDownload: (DownloadRequest) -> Unit,
   onCancelDownload: (DownloadId) -> Unit,
   onRetry: () -> Unit,
-  onUndo: () -> Unit,
 ) {
-  val kind = issue?.kind
+  val kind = issue.kind
   var showProgress by remember(kind) { mutableStateOf(false) }
   LaunchedEffect(kind) {
     if (kind == TextIssueKind.Detecting || kind == TextIssueKind.Translating) {
@@ -69,30 +67,23 @@ fun TextIssueContent(
       showProgress = true
     }
   }
-  if (issue == null && !canUndoClear) return
   if ((kind == TextIssueKind.Detecting || kind == TextIssueKind.Translating) && !showProgress) return
   Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-    if (canUndoClear && issue == null) {
-      Text(stringResource(R.string.text_cleared))
-      TextButton(onClick = onUndo) { Text(stringResource(R.string.text_undo)) }
-      return@Column
-    }
     val message = when (kind) {
       TextIssueKind.Detecting -> stringResource(R.string.text_detecting)
       TextIssueKind.Translating -> stringResource(R.string.text_translating)
       TextIssueKind.Uncertain -> stringResource(R.string.text_uncertain)
       TextIssueKind.NoTranslation -> stringResource(R.string.text_no_translation)
-      TextIssueKind.SameLanguage -> stringResource(R.string.text_same_language, issue?.to?.localizedName().orEmpty())
-      TextIssueKind.MissingModel -> stringResource(R.string.text_missing_model, issue?.missing?.localizedName().orEmpty())
+      TextIssueKind.SameLanguage -> stringResource(R.string.text_same_language, issue.to?.localizedName().orEmpty())
+      TextIssueKind.MissingModel -> stringResource(R.string.text_missing_model, issue.missing?.localizedName().orEmpty())
       TextIssueKind.Unsupported -> when {
-        issue?.from?.let { !languages.canBeSource(it) } == true ->
-          stringResource(R.string.direction_no_source, issue?.from?.localizedName().orEmpty())
-        issue?.to?.let { !languages.canBeTarget(it) } == true ->
-          stringResource(R.string.direction_no_target, issue?.to?.localizedName().orEmpty())
+        issue.from?.let { !languages.canBeSource(it) } == true ->
+          stringResource(R.string.direction_no_source, issue.from?.localizedName().orEmpty())
+        issue.to?.let { !languages.canBeTarget(it) } == true ->
+          stringResource(R.string.direction_no_target, issue.to?.localizedName().orEmpty())
         else -> stringResource(R.string.text_unsupported)
       }
       TextIssueKind.Failed -> stringResource(R.string.text_failed)
-      null -> return@Column
     }
     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     when (kind) {
@@ -100,15 +91,15 @@ fun TextIssueContent(
         R.string.text_choose_source, languages.sourceLanguages(),
       ) { onMessage(TranslatorMessage.FromLang(it)) }
       TextIssueKind.SameLanguage, TextIssueKind.Unsupported -> {
-        val sources = languages.sourceLanguages().filter { it != issue?.to }
-        val targets = languages.targetLanguages().filter { it != issue?.from && it != issue?.to }
-        if (sources.isNotEmpty() && (targets.isEmpty() || issue?.from?.let { !languages.canBeSource(it) } == true)) {
+        val sources = languages.sourceLanguages().filter { it != issue.to }
+        val targets = languages.targetLanguages().filter { it != issue.from && it != issue.to }
+        if (sources.isNotEmpty() && (targets.isEmpty() || issue.from?.let { !languages.canBeSource(it) } == true)) {
           LanguageChoice(R.string.text_choose_source, sources) { onMessage(TranslatorMessage.FromLang(it)) }
         } else if (targets.isNotEmpty()) {
           LanguageChoice(R.string.text_choose_target, targets) { onMessage(TranslatorMessage.ToLang(it)) }
         }
       }
-      TextIssueKind.MissingModel -> issue?.missing?.let { language ->
+      TextIssueKind.MissingModel -> issue.missing?.let { language ->
         val id = DownloadId.Core(language)
         val status = downloads[id]
         val downloading = status is DownloadStatus.Queued || status is DownloadStatus.Running
@@ -136,8 +127,8 @@ private fun LanguageChoice(label: Int, languages: List<Language>, onChoose: (Lan
   Box {
     TextButton(onClick = { expanded = true }) { Text(stringResource(label)) }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      languages.sortedBy { it.localizedName() }.forEach { language ->
-        DropdownMenuItem(text = { Text(language.localizedName()) }, onClick = {
+      rememberLanguageMenuItems(languages).forEach { (language, name) ->
+        DropdownMenuItem(text = { Text(name) }, onClick = {
           expanded = false
           onChoose(language)
         })

@@ -81,6 +81,7 @@ fun InputSection(
   modifier: Modifier = Modifier,
   header: (@Composable () -> Unit)? = null,
   extraTools: (@Composable RowScope.() -> Unit)? = null,
+  listeningPrompt: String? = null,
   footer: (@Composable () -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
   readOnly: Boolean = false,
@@ -103,6 +104,7 @@ fun InputSection(
     }
 
   TranslationCard(
+    listeningPrompt = listeningPrompt,
     label = from.localizedName(),
     labelContent = header,
     modifier = modifier,
@@ -153,13 +155,14 @@ fun InputSection(
           onClick = onToggleInputDict,
         )
       }
-      if (!readOnly && input.isNotEmpty()) {
+      if (onDraftChange != null || (!readOnly && input.isNotEmpty())) {
         ToolIconButton(
           iconRes = R.drawable.cancel,
           contentDescription = stringResource(R.string.a11y_clear_input),
           onClick = { onMessage(TranslatorMessage.ClearInput) },
         )
-      } else if (!readOnly && rememberClipboardHasText()) {
+      }
+      if (!readOnly && input.isEmpty() && rememberClipboardHasText()) {
         ToolIconButton(
           iconRes = R.drawable.paste,
           contentDescription = stringResource(R.string.a11y_paste),

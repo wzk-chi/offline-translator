@@ -101,7 +101,7 @@ class TranslationService(
       val result = withAlternatives.translatedText
 
       val transliterated =
-        if (settingsManager.settings.value.enableOutputTransliteration) {
+        if (to.code != "zh" && to.code != "zh_hant" && settingsManager.settings.value.enableOutputTransliteration) {
           transliterate(result, to)
         } else {
           null
@@ -135,7 +135,7 @@ class TranslationService(
         }
       val result = steered.translatedText
       val transliterated =
-        if (settingsManager.settings.value.enableOutputTransliteration) {
+        if (to.code != "zh" && to.code != "zh_hant" && settingsManager.settings.value.enableOutputTransliteration) {
           transliterate(result, to)
         } else {
           null

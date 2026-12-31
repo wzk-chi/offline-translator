@@ -95,6 +95,7 @@ import dev.davidv.translator.spokenLanguage
 import dev.davidv.translator.ui.DocumentTranslationUiState
 import dev.davidv.translator.ui.MainInput
 import dev.davidv.translator.ui.ConversationSide
+import dev.davidv.translator.ui.forInputSide
 import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TranslatorViewModel
@@ -428,7 +429,6 @@ fun TranslatorApp(
   val ocrReadingOrder by translation.ocrReadingOrder.collectAsState()
   val currentDetectedLanguage by translation.currentDetectedLanguage.collectAsState()
   val textIssue by translation.textIssue.collectAsState()
-  val canUndoClear by translation.canUndoClear.collectAsState()
   val currentLaunchMode by viewModel.currentLaunchMode.collectAsState()
   val modalVisible by viewModel.modalVisible.collectAsState()
   val dictionary by viewModel.dictionary.state.collectAsState()
@@ -474,8 +474,8 @@ fun TranslatorApp(
         fileSizeBytes = pending.sizeBytes,
         extension = pending.extension,
         canTranslate = viewModel.languageStateManager::canTranslate,
-        initialFrom = docSelection.source,
-        initialTo = docSelection.target,
+        initialFrom = if (conversationSide == ConversationSide.UPPER) docSelection.target else docSelection.source,
+        initialTo = if (conversationSide == ConversationSide.UPPER) docSelection.source else docSelection.target,
         sourceLanguages = languageState.sourceLanguages(),
         targetLanguages = languageState.targetLanguages(),
         languageMetadata = languageMetadata,
@@ -753,7 +753,10 @@ fun TranslatorApp(
                   val currentFrom = if (upperInput) mainSelection.target else mainSelection.source
                   val textSource = mainSelection.source
                   val currentTo = if (upperInput) textSource else mainSelection.target
-                  val canSwap = viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target)
+                  val mainCatalog by viewModel.languageStateManager.catalog.collectAsState()
+                  val canSwap = remember(mainCatalog, textSource, mainSelection.target) {
+                    viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target)
+                  }
                   val currentInputLanguage =
                     if (upperInput) currentFrom else textSource
                   val availableSourceTtsVoices = ttsVoicesByLanguage[currentInputLanguage.code].orEmpty()
@@ -794,7 +797,11 @@ fun TranslatorApp(
                     speech = speech,
                     onMessage = viewModel::handleMessage,
                     onSteerPreview = translation::steerPreview,
-                    canSwapLanguages = canSwap,
+                    canSwapLanguages = if (image != null && upperInput) {
+                      remember(mainCatalog, currentFrom, currentTo) {
+                        viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo)
+                      }
+                    } else canSwap,
                     onStopAudio = viewModel.speech::stop,
                     languageState = languageState,
                     languageMetadata = languageMetadata,
@@ -884,9 +891,7 @@ fun TranslatorApp(
                     launchMode = currentLaunchMode,
                     pendingSharedImage = viewModel.pendingSharedImage,
                     textIssue = textIssue,
-                    canUndoClear = canUndoClear,
                     onRetryText = translation::retryText,
-                    onUndoClear = translation::undoClearInput,
                     home =
                       if (conversationEnabled) {
                         ConversationHome(
@@ -895,7 +900,7 @@ fun TranslatorApp(
                           side = conversationSide,
                           lowerText = lowerDraft,
                           showingHistory = showHistory,
-                          canReverse = viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target),
+                          canReverse = canSwap,
                           onHistoryChange = changeHistory,
                         )
                       } else {
@@ -936,7 +941,9 @@ fun TranslatorApp(
                 adblockDownload = downloads[DownloadId.Support(SupportKind.ADBLOCK)],
                 onDownloadAdblockSupport = { downloadManager.enqueue(DownloadRequest.Support(SupportKind.ADBLOCK)) },
                 onCancelAdblockDownload = { downloadManager.cancel(DownloadId.Support(SupportKind.ADBLOCK)) },
-                adblockInstalled = adblockReady || catalog.supportInstalledByKind("adblock"),
+                adblockInstalled = remember(catalog, adblockReady) {
+                  adblockReady || catalog.supportInstalledByKind("adblock")
+                },
                 onSettingsChange = viewModel.settingsManager::update,
                 onDefaultTargetLanguageSelected = translation::setDefaultTarget,
                 onManageLanguages = {
@@ -958,15 +965,18 @@ fun TranslatorApp(
               val liveSelection = selection
               val liveCatalog by viewModel.languageStateManager.catalog.collectAsState()
               if (liveSelection is MainSelection.Ready) {
-                val currentFrom = liveSelection.source
-                val currentTo = liveSelection.target
+                val reverse = conversationSide == ConversationSide.UPPER
+                val currentFrom = if (reverse) liveSelection.target else liveSelection.source
+                val currentTo = if (reverse) liveSelection.source else liveSelection.target
                 LiveCameraScreen(
                   from = currentFrom,
                   to = currentTo,
-                  canSwap = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                  canSwap = remember(liveCatalog, currentFrom, currentTo) {
+                    viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo)
+                  },
                   languageState = languageState,
                   languageMetadata = languageMetadata,
-                  onMessage = viewModel::handleMessage,
+                  onMessage = { viewModel.handleMessage(it.forInputSide(conversationSide)) },
                   liveOverlayDefaultEnabled = settings.liveCameraOverlayEnabled,
                   catalog = liveCatalog,
                   // Opened from the launcher shortcut the camera is the root, so leaving it exits the

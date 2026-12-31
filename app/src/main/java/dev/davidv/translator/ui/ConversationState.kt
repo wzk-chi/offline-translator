@@ -3,6 +3,7 @@ package dev.davidv.translator.ui
 import android.util.Log
 import dev.davidv.translator.HistoryTranslation
 import dev.davidv.translator.TranslationHistoryStore
+import dev.davidv.translator.TranslatorMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -13,6 +14,15 @@ import java.util.UUID
 import kotlinx.serialization.SerializationException
 
 enum class ConversationSide { LOWER, UPPER }
+
+// Camera and image controls name the actual input and output, while the home
+// selection always stores lower and upper languages in that order.
+internal fun TranslatorMessage.forInputSide(side: ConversationSide): TranslatorMessage =
+  if (side == ConversationSide.LOWER) this else when (this) {
+    is TranslatorMessage.FromLang -> TranslatorMessage.ToLang(language)
+    is TranslatorMessage.ToLang -> TranslatorMessage.FromLang(language)
+    else -> this
+  }
 
 internal data class ConversationDraft(
   val text: String = "",

@@ -66,3 +66,14 @@ fun languageNameComparator(locale: Locale = Locale.getDefault()): Comparator<Str
   val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
   return Comparator { a, b -> collator.compare(a, b) }
 }
+
+internal data class LanguageMenuItem(val language: Language, val name: String, val favorite: Boolean)
+
+// Resolve each localized name once, outside the sort comparator.
+internal fun languageMenuItems(
+  languages: List<Language>,
+  metadata: Map<Language, LanguageMetadata>,
+  locale: Locale = Locale.getDefault(),
+): List<LanguageMenuItem> =
+  languages.map { LanguageMenuItem(it, it.localizedName(locale), metadata[it]?.favorite == true) }
+    .sortedWith(compareByDescending<LanguageMenuItem> { it.favorite }.thenBy(languageNameComparator(locale)) { it.name })

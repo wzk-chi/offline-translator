@@ -101,6 +101,7 @@ fun TranslationField(
   onSpeechPlaybackSpeedChange: (Float) -> Unit = {},
   onVoiceSelected: (String, String) -> Unit = { _, _ -> },
   extraTools: (@Composable RowScope.() -> Unit)? = null,
+  listeningPrompt: String? = null,
   footer: (@Composable () -> Unit)? = null,
   onTapToEdit: (() -> Unit)? = null,
   emptyContent: (@Composable () -> Unit)? = null,
@@ -119,6 +120,7 @@ fun TranslationField(
   val tapToEdit = onTapToEdit.takeIf { tapMode == OutputTapMode.None }
 
   TranslationCard(
+    listeningPrompt = listeningPrompt,
     label = label,
     labelContent = header,
     footer = footer,

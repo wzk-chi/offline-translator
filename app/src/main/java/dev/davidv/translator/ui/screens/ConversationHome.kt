@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,6 +56,7 @@ import dev.davidv.translator.ui.ConversationSide
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TranslatorViewModel
 import dev.davidv.translator.ui.components.AppCard
+import dev.davidv.translator.ui.components.ClearInput
 import dev.davidv.translator.ui.components.StyledTextField
 import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.components.KeepScreenOn
@@ -66,6 +65,7 @@ import dev.davidv.translator.ui.components.holdToTalk
 import dev.davidv.translator.ui.components.rememberMicrophoneAccess
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 class ConversationHome(
@@ -85,6 +85,8 @@ internal fun ConversationTopBar(
   onSettings: () -> Unit,
   showTitle: Boolean = true,
   showPageSwitch: Boolean = true,
+  flipped: Boolean = false,
+  onFlip: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -100,6 +102,15 @@ internal fun ConversationTopBar(
       )
     } else {
       Spacer(modifier = Modifier.weight(1f))
+    }
+    if (!showingHistory && onFlip != null) {
+      IconButton(onClick = onFlip) {
+        Icon(
+          painterResource(R.drawable.rotate_right),
+          contentDescription = stringResource(if (flipped) R.string.home_reset_card else R.string.home_flip_card),
+          tint = if (flipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+      }
     }
     if (showPageSwitch) {
       Box {
@@ -222,47 +233,30 @@ internal fun ConversationMicRow(
   val start = { voice.start(side) }
   val finish = { voice.finish(side) }
   val colors = MaterialTheme.colorScheme
-  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    if (leadingSources != null) leadingSources() else if (sourceMenu != null) Spacer(Modifier.width(48.dp))
-    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-      Surface(
-        onClick = if (active) finish else start,
-        enabled = available,
-        modifier = Modifier.height(if (compact || AppLayout.density == LayoutDensity.Compact) 40.dp else 52.dp)
-          .holdToTalk(available, start, finish),
-        shape = CircleShape,
-        color = when {
-          active -> colors.primary
-          available -> colors.primaryContainer
-          else -> colors.surfaceVariant
-        },
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-              painterResource(R.drawable.mic),
-              contentDescription = language.localizedName(),
-              modifier = Modifier.size(18.dp),
-            )
-            Text(language.code.substringBefore('_').uppercase(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-          }
-          Text(
-            stringResource(when {
-              active && voice.state == DictationState.Finishing -> R.string.dictation_processing
-              active -> R.string.a11y_voice_input_stop
-              else -> R.string.a11y_voice_input
-            }),
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-          )
-        }
+  Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    if (leadingSources != null) Box(Modifier.align(Alignment.CenterStart)) { leadingSources() }
+    if (sourceMenu != null) Box(Modifier.align(Alignment.CenterEnd)) { sourceMenu() }
+    Surface(
+      onClick = if (active) finish else start,
+      enabled = available,
+      modifier = Modifier.size(if (compact || AppLayout.density == LayoutDensity.Compact) 44.dp else 52.dp)
+        .holdToTalk(available, start, finish),
+      shape = CircleShape,
+      color = when {
+        active -> colors.primary
+        available -> colors.primaryContainer
+        else -> colors.surfaceVariant
+      },
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          painterResource(R.drawable.mic),
+          contentDescription = if (active) stringResource(R.string.a11y_voice_input_stop)
+            else stringResource(R.string.home_voice_in_language, language.localizedName()),
+          modifier = Modifier.size(24.dp),
+        )
       }
     }
-    sourceMenu?.invoke()
   }
 }
 
@@ -276,17 +270,22 @@ internal fun ConversationHistory(
   val currentSpeech by viewModel.speech.speech.collectAsState()
   var favoritesOnly by rememberSaveable { mutableStateOf(false) }
   val listState = rememberLazyListState()
+  val locale = Locale.getDefault()
+  val languages = remember(catalog, locale) { HistoryLanguages(catalog, locale) }
   val newest = entries.firstOrNull()
   var lastSeen by remember { mutableStateOf(newest?.let { it.id to it.updatedAt }) }
   LaunchedEffect(newest?.id, newest?.updatedAt) {
     val latest = newest?.let { it.id to it.updatedAt }
-    if (latest != null && lastSeen != latest) {
+    // Don't cancel a drag or fling when a pending translation is saved.
+    if (latest != null && lastSeen != latest && !listState.isScrollInProgress) {
       favoritesOnly = false
       listState.scrollToItem(0)
     }
     lastSeen = latest
   }
-  val shown = if (favoritesOnly) entries.filter { it.favorite } else entries
+  val shown = remember(entries, favoritesOnly) {
+    if (favoritesOnly) entries.filter { it.favorite } else entries
+  }
   Column(modifier = modifier) {
     FilterChip(
       selected = favoritesOnly,
@@ -308,7 +307,7 @@ internal fun ConversationHistory(
         items(shown, key = { it.id }) { entry ->
           HistoryCard(
             entry = entry,
-            catalog = catalog,
+            languages = languages,
             playing = currentSpeech.target,
             onSpeak = { language, text, target ->
               if (currentSpeech.target == target) viewModel.speech.stop() else viewModel.speech.speak(text, language, target)
@@ -321,25 +320,35 @@ internal fun ConversationHistory(
   }
 }
 
+// Share display names across recycled cards. Voice availability is already in the catalog snapshot.
+private class HistoryLanguages(val catalog: LanguageCatalog, private val locale: Locale) {
+  private val names = mutableMapOf<String, String>()
+
+  fun name(code: String): String = names.getOrPut(code) {
+    catalog.languageByCode(code)?.localizedName(locale) ?: code
+  }
+}
+
 @Composable
 private fun HistoryCard(
   entry: TranslationHistoryEntry,
-  catalog: LanguageCatalog,
+  languages: HistoryLanguages,
   playing: SpeechTarget?,
   onSpeak: (Language, String, SpeechTarget.History) -> Unit,
   onFavorite: () -> Unit,
 ) {
+  val catalog = languages.catalog
   val from = catalog.languageByCode(entry.fromCode)
   val to = catalog.languageByCode(entry.toCode)
   val target = SpeechTarget.History(entry.id, translation = true)
   val source = SpeechTarget.History(entry.id, translation = false)
-  val canSpeakSource = remember(catalog, entry.fromCode) { from != null && catalog.installedTtsVoices(entry.fromCode).isNotEmpty() }
-  val canSpeakTarget = remember(catalog, entry.toCode) { to != null && catalog.installedTtsVoices(entry.toCode).isNotEmpty() }
+  val canSpeakSource = catalog.availabilityFor(from)?.ttsFiles == true
+  val canSpeakTarget = catalog.availabilityFor(to)?.ttsFiles == true
   AppCard(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = 8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          stringResource(R.string.home_history_pair, from?.localizedName() ?: entry.fromCode, to?.localizedName() ?: entry.toCode),
+          stringResource(R.string.home_history_pair, languages.name(entry.fromCode), languages.name(entry.toCode)),
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.weight(1f).padding(start = 10.dp),
@@ -369,11 +378,11 @@ private fun HistoryTextRow(
   playing: Boolean,
   onSpeak: () -> Unit,
 ) {
-  val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+  val context = LocalContext.current
   val copyLabel = stringResource(if (translation) R.string.a11y_copy_translation else R.string.home_copy_original)
   var copyCount by remember(text) { mutableIntStateOf(0) }
-  LaunchedEffect(copyCount) {
-    if (copyCount != 0) {
+  if (copyCount != 0) {
+    LaunchedEffect(copyCount) {
       delay(1000)
       copyCount = 0
     }
@@ -398,6 +407,7 @@ private fun HistoryTextRow(
       modifier = Modifier.weight(1f).padding(vertical = 6.dp),
     )
     IconButton(onClick = {
+      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       clipboard.setPrimaryClip(ClipData.newPlainText(copyLabel, text))
       copyCount += 1
     }) {
@@ -417,11 +427,14 @@ internal fun HistoryComposer(
   sourceMenu: @Composable () -> Unit,
 ) {
   val session = home.viewModel.translation
-  val canUndo by session.canUndoClear.collectAsState()
   AppCard(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        StyledTextField(
+        val fieldModifier = Modifier.weight(1f).heightIn(min = 56.dp, max = 112.dp)
+          .verticalScroll(rememberScrollState()).padding(8.dp)
+        if (voice.activeSide == ConversationSide.LOWER && voice.state == DictationState.Listening) {
+          Text(speechPrompt(language.code), modifier = fieldModifier, style = MaterialTheme.typography.bodyLarge)
+        } else StyledTextField(
           text = home.lowerText,
           onValueChange = {},
           onPaste = { text ->
@@ -436,21 +449,75 @@ internal fun HistoryComposer(
           },
           onDictionaryLookup = {},
           placeholder = stringResource(R.string.main_input_placeholder),
-          modifier = Modifier.weight(1f).heightIn(min = 36.dp, max = 84.dp)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+          modifier = fieldModifier,
         )
-        if (home.lowerText.isNotEmpty()) {
-          IconButton(onClick = {
-            if (session.activateConversationSide(ConversationSide.LOWER)) session.clearInput()
-          }) {
-            Icon(painterResource(R.drawable.cancel), contentDescription = stringResource(R.string.a11y_clear_input))
+        ClearInput(onMessage = { message ->
+          if (session.activateConversationSide(ConversationSide.LOWER)) {
+            home.viewModel.handleMessage(message)
           }
-        }
+        })
       }
-      if (canUndo) {
-        TextButton(onClick = session::undoClearInput) { Text(stringResource(R.string.text_undo)) }
-      }
-      ConversationMicRow(ConversationSide.LOWER, language, voice, compact = true, sourceMenu = sourceMenu)
+      ConversationMicRow(ConversationSide.LOWER, language, voice, sourceMenu = sourceMenu)
     }
   }
 }
+
+// The speaker may not understand the device UI language.
+internal fun speechPrompt(code: String): String =
+  when (code) {
+    "af" -> "Praat asseblief. Laat los om te voltooi."
+    "ar" -> "تفضل بالكلام. ارفع إصبعك للإنهاء."
+    "az" -> "Danışın. Bitirmək üçün buraxın."
+    "be" -> "Гаварыце. Адпусціце, каб скончыць."
+    "bg" -> "Говорете. Отпуснете, за да приключите."
+    "bn" -> "বলুন। শেষ করতে ছেড়ে দিন।"
+    "bs" -> "Govorite. Pustite za kraj."
+    "cs" -> "Mluvte. Uvolněním tlačítka ukončíte nahrávání."
+    "da" -> "Tal nu. Slip for at afslutte."
+    "de" -> "Bitte sprechen. Zum Beenden loslassen."
+    "el" -> "Μιλήστε. Αφήστε το κουμπί για να τελειώσετε."
+    "es" -> "Hable. Suelte para terminar."
+    "et" -> "Rääkige. Lõpetamiseks vabastage nupp."
+    "fa" -> "صحبت کنید. برای پایان رها کنید."
+    "fi" -> "Puhu. Lopeta vapauttamalla painike."
+    "fr" -> "Parlez. Relâchez pour terminer."
+    "gu" -> "બોલો. પૂરું કરવા માટે છોડી દો."
+    "he" -> "נא לדבר. לסיום יש לשחרר את הלחיצה."
+    "hi" -> "बोलिए। समाप्त करने के लिए छोड़ें।"
+    "hr" -> "Govorite. Otpustite za kraj."
+    "hu" -> "Beszéljen. A befejezéshez engedje el."
+    "id" -> "Silakan bicara. Lepaskan untuk selesai."
+    "is" -> "Talaðu. Slepptu til að ljúka."
+    "it" -> "Parla. Rilascia per terminare."
+    "ja" -> "お話しください。指を離すと終了します。"
+    "ka" -> "ისაუბრეთ. დასასრულებლად აუშვით თითი."
+    "kn" -> "ಮಾತನಾಡಿ. ಮುಗಿಸಲು ಬಿಡಿ."
+    "ko" -> "말씀하세요. 손을 떼면 종료됩니다."
+    "lt" -> "Kalbėkite. Norėdami baigti, atleiskite."
+    "lv" -> "Runājiet. Lai beigtu, atlaidiet pogu."
+    "ml" -> "സംസാരിക്കുക. അവസാനിപ്പിക്കാൻ വിടുക."
+    "mr" -> "बोला. संपवण्यासाठी सोडा."
+    "ms" -> "Sila bercakap. Lepaskan untuk tamat."
+    "nb", "no" -> "Snakk nå. Slipp for å avslutte."
+    "nl" -> "Spreek nu. Laat los om te stoppen."
+    "nn" -> "Snakk no. Slepp for å avslutte."
+    "pl" -> "Mów. Puść, aby zakończyć."
+    "pt" -> "Fale. Solte para terminar."
+    "ro" -> "Vorbiți. Eliberați butonul pentru a încheia."
+    "ru" -> "Говорите. Отпустите, чтобы закончить."
+    "sk" -> "Hovorte. Uvoľnením tlačidla skončíte."
+    "sl" -> "Govorite. Spustite za konec."
+    "sq" -> "Flisni. Lëshojeni për të përfunduar."
+    "sr" -> "Говорите. Пустите за крај."
+    "sv" -> "Tala nu. Släpp för att avsluta."
+    "ta" -> "பேசுங்கள். முடிக்க விரலை விடுங்கள்."
+    "te" -> "మాట్లాడండి. ముగించడానికి వదలండి."
+    "th" -> "กรุณาพูด ปล่อยเพื่อจบ"
+    "tr" -> "Konuşun. Bitirmek için bırakın."
+    "uk" -> "Говоріть. Відпустіть, щоб завершити."
+    "ur" -> "بولیں۔ ختم کرنے کے لیے چھوڑ دیں۔"
+    "vi" -> "Hãy nói. Thả tay để kết thúc."
+    "zh" -> "请说话，松开结束。"
+    "zh_hant" -> "請說話，鬆開結束。"
+    else -> "Please speak. Release to finish."
+  }

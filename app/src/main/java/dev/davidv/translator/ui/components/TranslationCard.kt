@@ -49,6 +49,7 @@ fun TranslationCard(
   tools: @Composable RowScope.() -> Unit,
   footer: (@Composable () -> Unit)? = null,
   labelContent: (@Composable () -> Unit)? = null,
+  listeningPrompt: String? = null,
   body: @Composable () -> Unit,
 ) {
   val dimens = AppLayout.dimens
@@ -98,7 +99,16 @@ fun TranslationCard(
             .weight(1f)
             .padding(end = dimens.cardBodyPaddingEnd, top = dimens.cardBodyPaddingTop),
       ) {
-        body()
+        if (listeningPrompt == null) {
+          body()
+        } else {
+          Text(
+            listeningPrompt,
+            modifier = Modifier.align(Alignment.Center),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
       }
 
       if (footer != null) {
@@ -106,7 +116,10 @@ fun TranslationCard(
           modifier = Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
           color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
-        footer()
+        // Match the body insets so a centered microphone lines up with the card.
+        Box(Modifier.fillMaxWidth().padding(end = dimens.cardPaddingStart - dimens.cardPaddingEnd)) {
+          footer()
+        }
       }
     }
   }

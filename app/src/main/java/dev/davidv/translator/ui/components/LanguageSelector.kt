@@ -48,14 +48,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.Language
+import dev.davidv.translator.LanguageMenuItem
 import dev.davidv.translator.LanguageMetadata
 import dev.davidv.translator.R
 import dev.davidv.translator.Script
-import dev.davidv.translator.languageNameComparator
+import dev.davidv.translator.languageMenuItems
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.singleScript
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.TranslatorTheme
+import java.util.Locale
+
+@Composable
+internal fun rememberLanguageMenuItems(
+  languages: List<Language>,
+  metadata: Map<Language, LanguageMetadata> = emptyMap(),
+): List<LanguageMenuItem> {
+  val locale = Locale.getDefault()
+  return remember(languages, metadata, locale) { languageMenuItems(languages, metadata, locale) }
+}
 
 @Composable
 fun LanguageSelector(
@@ -72,7 +83,8 @@ fun LanguageSelector(
   var expanded by remember { mutableStateOf(false) }
   val interactionSource = remember { MutableInteractionSource() }
 
-  val displayText = selectedLanguage.localizedName()
+  val locale = Locale.getDefault()
+  val displayText = remember(selectedLanguage, locale) { selectedLanguage.localizedName(locale) }
 
   Box(
     modifier = modifier,
@@ -104,36 +116,31 @@ fun LanguageSelector(
       expanded = expanded && availableLanguages.isNotEmpty(),
       onDismissRequest = { expanded = false },
     ) {
-      availableLanguages
-        .sortedWith(
-          compareByDescending<Language> { languageMetadata[it]?.favorite ?: false }
-            .thenBy(languageNameComparator()) { it.localizedName() },
-        ).forEach { language ->
-          val isFavorite = languageMetadata[language]?.favorite ?: false
-          DropdownMenuItem(
-            text = {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Text(language.localizedName())
-                if (isFavorite) {
-                  Icon(
-                    painter = painterResource(id = R.drawable.star_filled),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.width(10.dp),
-                  )
-                }
+      rememberLanguageMenuItems(availableLanguages, languageMetadata).forEach { (language, name, isFavorite) ->
+        DropdownMenuItem(
+          text = {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(name)
+              if (isFavorite) {
+                Icon(
+                  painter = painterResource(id = R.drawable.star_filled),
+                  contentDescription = null,
+                  tint = Color.Unspecified,
+                  modifier = Modifier.width(10.dp),
+                )
               }
-            },
-            onClick = {
-              onLanguageSelected(language)
-              expanded = false
-            },
-          )
-        }
+            }
+          },
+          onClick = {
+            onLanguageSelected(language)
+            expanded = false
+          },
+        )
+      }
     }
   }
 }

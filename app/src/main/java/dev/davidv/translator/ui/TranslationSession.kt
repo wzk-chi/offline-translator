@@ -178,11 +178,6 @@ class TranslationSession(
   private val _requestVersions = MutableStateFlow(0L)
   internal val requestVersions = _requestVersions.asStateFlow()
   private val requestVersion: Long get() = _requestVersions.value
-  private data class ClearSnapshot(val side: ConversationSide, val draft: ConversationDraft, val text: String, val version: Long)
-  private var undoClear: ClearSnapshot? = null
-  private val _canUndoClear = MutableStateFlow(false)
-  val canUndoClear: StateFlow<Boolean> = _canUndoClear.asStateFlow()
-
   private val detection = MutableStateFlow<LanguageDetection?>(null)
   val currentDetectedLanguage: StateFlow<Language?> =
     detection
@@ -372,7 +367,6 @@ class TranslationSession(
         history?.flush()
         _textIssue.value = null
         _output.value = null
-        _activeInputSide.value = ConversationSide.LOWER
         replaceRun { version ->
           val bitmap = translationCoordinator.correctBitmap(message.uri, message.deleteAfterLoad)
           if (version != requestVersion) {
@@ -389,7 +383,7 @@ class TranslationSession(
       }
       TranslatorMessage.ToggleJapaneseOcrMode -> {
         _ocrReadingOrder.value = nextReadingOrder(_ocrReadingOrder.value)
-        if (_input.value is MainInput.Image && selection.source.code == "ja") {
+        if (_input.value is MainInput.Image && textLanguages(selection, _activeInputSide.value).first.code == "ja") {
           retranslate(selection)
         }
       }
@@ -439,41 +433,14 @@ class TranslationSession(
   fun clearInput() {
     history?.flush()
     val side = _activeInputSide.value
-    val previous = draft(side)
-    val text =
-      if (_input.value !is MainInput.Text) null
-      else if (history != null) previous.text
-      else (_input.value as? MainInput.Text)?.text
     if (history != null && _input.value is MainInput.Text) {
-      editConversationText(_activeInputSide.value, "")
+      editConversationText(side, "")
     } else if (history != null) {
-      resetInput(MainInput.Text(lowerDraft.text))
-      (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
+      restoreConversation()
     } else {
       setDraft(side, ConversationDraft())
       resetInput(MainInput.Text(""))
     }
-    if (!text.isNullOrBlank()) {
-      val version = requestVersion
-      _canUndoClear.value = true
-      undoClear = ClearSnapshot(side, previous, text, version)
-      scope.launch {
-        delay(5000)
-        if (undoClear?.version == version) {
-          undoClear = null
-          _canUndoClear.value = false
-        }
-      }
-    }
-  }
-
-  fun undoClearInput() {
-    val snapshot = undoClear ?: return
-    if (snapshot.version != requestVersion || _activeInputSide.value != snapshot.side) return
-    val selection = _selection.value as? MainSelection.Ready ?: return
-    setDraft(snapshot.side, snapshot.draft.copy(composing = false))
-    if (snapshot.side == ConversationSide.LOWER) _input.value = MainInput.Text(snapshot.text)
-    retranslate(selection)
   }
 
   fun retryText() {
@@ -495,12 +462,16 @@ class TranslationSession(
 
   fun showDocument() {
     history?.flush()
-    resetInput(MainInput.Document)
+    resetInput(MainInput.Document, _activeInputSide.value)
   }
 
   fun leaveDocument() {
     if (_input.value != MainInput.Document) return
-    resetInput(MainInput.Text(if (history != null) lowerDraft.text else ""))
+    restoreConversation()
+  }
+
+  private fun restoreConversation() {
+    resetInput(MainInput.Text(if (history != null) lowerDraft.text else ""), _activeInputSide.value)
     if (history != null) (_selection.value as? MainSelection.Ready)?.let { retranslate(it) }
   }
 
@@ -687,6 +658,15 @@ class TranslationSession(
     selection: MainSelection.Ready,
   ) {
     if (history != null) {
+      if (_activeInputSide.value == ConversationSide.UPPER && language == selection.target) {
+        savedDrafts.save(ConversationSide.UPPER, language.code, upperDraft)
+        setDraft(ConversationSide.UPPER, ConversationDraft(text = text, historyEligible = false))
+        ocrCache = null
+        detection.value = null
+        _input.value = MainInput.Text(lowerDraft.text)
+        retranslate(selection)
+        return
+      }
       val next = selection.copy(source = language)
       detection.value = null
       savedDrafts.save(ConversationSide.LOWER, selection.source.code, lowerDraft)
@@ -761,10 +741,10 @@ class TranslationSession(
     retranslate(next)
   }
 
-  private fun resetInput(next: MainInput) {
+  private fun resetInput(next: MainInput, side: ConversationSide = ConversationSide.LOWER) {
     invalidateRequest()
     runs.cancel()
-    _activeInputSide.value = ConversationSide.LOWER
+    _activeInputSide.value = side
     ocrCache = null
     _input.value = next
     _output.value = null
@@ -774,8 +754,6 @@ class TranslationSession(
 
   private fun invalidateRequest(): Long {
     history?.cancel()
-    undoClear = null
-    _canUndoClear.value = false
     _requestVersions.value += 1
     return requestVersion
   }
@@ -912,7 +890,8 @@ class TranslationSession(
     selection: MainSelection.Ready,
     version: Long,
   ) {
-    val issue = directionIssue(selection.source, selection.target)
+    val (from, to) = textLanguages(selection, _activeInputSide.value)
+    val issue = directionIssue(from, to)
     if (version != requestVersion) return
     if (issue != null) {
       _textIssue.value = issue
@@ -923,7 +902,7 @@ class TranslationSession(
     val run = ImageRun()
     activeImageRun.value = run
     try {
-      translateImage(image, selection, run, version)
+      translateImage(image, from, to, run, version)
     } finally {
       activeImageRun.compareAndSet(run, null)
     }
@@ -931,12 +910,11 @@ class TranslationSession(
 
   private suspend fun translateImage(
     image: MainInput.Image,
-    selection: MainSelection.Ready,
+    fromLang: Language,
+    toLang: Language,
     run: ImageRun,
     version: Long,
   ) {
-    val fromLang = selection.source
-    val toLang = selection.target
     _input.value = image.copy(words = null)
     val readingOrder = if (fromLang.code == "ja") _ocrReadingOrder.value else null
     val cached =

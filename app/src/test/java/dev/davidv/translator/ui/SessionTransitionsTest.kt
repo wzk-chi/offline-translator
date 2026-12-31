@@ -23,6 +23,7 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityEntry
 import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.Script
+import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.WordWithTaggedEntries
 import dev.davidv.translator.prioritize
 import dev.davidv.translator.singleScript
@@ -36,6 +37,18 @@ class SessionTransitionsTest {
 
   private val es = lang("es")
   private val fr = lang("fr")
+
+  @Test
+  fun languageControlsFollowActiveInputSide() {
+    val source = TranslatorMessage.FromLang(es)
+    val target = TranslatorMessage.ToLang(fr)
+    assertEquals(source, source.forInputSide(ConversationSide.LOWER))
+    assertEquals(target, target.forInputSide(ConversationSide.LOWER))
+    assertEquals(TranslatorMessage.ToLang(es), source.forInputSide(ConversationSide.UPPER))
+    assertEquals(TranslatorMessage.FromLang(fr), target.forInputSide(ConversationSide.UPPER))
+    val swap = TranslatorMessage.SwapLanguages
+    assertEquals(swap, swap.forInputSide(ConversationSide.UPPER))
+  }
 
   @Test
   fun `a lookup opens the dictionary and a follow-up stacks on it`() {
