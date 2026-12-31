@@ -83,6 +83,41 @@ class MainSelectionRulesTest {
   }
 
   @Test
+  fun restartRestoresBothLanguagesAheadOfDefaultsAndCatalogOrder() {
+    val settings = AppSettings(
+      defaultTargetLanguageCode = "en",
+      defaultSource = StoredSource.Fixed("de"),
+      lastMainPair = MainLanguagePair("fr", "es"),
+    )
+    val installed = both(de, es, fr)
+    assertEquals(ready(fr, es), rules(installed, settings).initial())
+    val swapped = settings.copy(lastMainPair = MainLanguagePair("es", "fr"))
+    assertEquals(ready(es, fr), rules(installed, swapped).initial())
+  }
+
+  @Test
+  fun restoreWaitsForFirstInstalledPair() {
+    val settings = AppSettings(lastMainPair = MainLanguagePair("en", "fr"))
+    assertEquals(MainSelection.NoLanguages, rules(emptySet(), settings).initial())
+    assertEquals(ready(en, fr), rules(both(es, fr), settings).reconciled(MainSelection.NoLanguages))
+  }
+
+  @Test
+  fun unusableSavedPairFallsBackToConfiguredLanguages() {
+    val installed = both(es) + (en to fr)
+    val settings = AppSettings(defaultSource = StoredSource.Fixed("es"), defaultTargetLanguageCode = "en")
+    val unusable = listOf(
+      MainLanguagePair("de", "fr"),
+      MainLanguagePair("fr", "es"),
+      MainLanguagePair("es", "de"),
+      MainLanguagePair("es", "es"),
+    )
+    for (pair in unusable) {
+      assertEquals(ready(es, en), rules(installed, settings.copy(lastMainPair = pair)).initial())
+    }
+  }
+
+  @Test
   fun `initial falls back to english when the configured target is not installed`() {
     val settings = AppSettings(defaultTargetLanguageCode = "de")
     assertEquals(ready(es, en), rules(both(es), settings).initial())

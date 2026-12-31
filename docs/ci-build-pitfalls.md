@@ -121,7 +121,7 @@
 - 可下载独立 ktlint CLI（`ktlint-1.7.1/bin/ktlint` 是 shell 脚本头 + fat jar 的自执行包，复制为 `.jar` 后即可用 `java -jar ktlint.jar <files>` 运行），能检查 Kotlin 语法错误和 ktlint 规则。新报错注意与 HEAD 基线对比，避免误改原有代码风格。
 
 ### GitHub artifact 下载慢
-- `gh run download` 在国内网络下可能卡很久，放后台跑（不设短超时）通常能完成；用 `curl` 直链下载超时了可以 `-C -` 断点续传。
+- 使用 `aria2c` 下载 GitHub Actions 产物。通过 GitHub API 获取产物下载重定向地址，使用 `aria2c --continue=true` 支持续传。临时下载地址过期时重新获取。
 
 ### 修改 `applicationId` 为 `com.wzk.translator`
 - 只改 `app/build.gradle.kts` 中的 `applicationId`，保持 `namespace = "dev.davidv.translator"` 不变（避免改 `R` 引用和大量 import）。

@@ -97,6 +97,8 @@ class SettingsManager(
       ReadonlyPopupSize.fromSliderPosition(
         prefs.getFloat("readonly_modal_compact_height_factor", defaults.readonlyPopupSize.sliderPosition),
       ) ?: defaults.readonlyPopupSize
+    val lastSource = prefs.getString("last_main_source_language", null)
+    val lastTarget = prefs.getString("last_main_target_language", null)
     val overlayLanguages =
       OverlayLanguageMemory.parse(prefs.getString("overlay_source_language", null), prefs.getString("overlay_target_language", null))
     val mainInputSplit =
@@ -181,6 +183,7 @@ class SettingsManager(
       readonlyModalOutputAlignment = readonlyModalOutputAlignment,
       readonlyPopupSize = readonlyPopupSize,
       mainInputSplit = mainInputSplit,
+      lastMainPair = if (lastSource != null && lastTarget != null) MainLanguagePair(lastSource, lastTarget) else null,
       overlayLanguages = overlayLanguages,
       addSpacesForJapaneseTransliteration = addSpacesForJapaneseTransliteration,
       ttsPlaybackSpeed = ttsPlaybackSpeed,
@@ -265,6 +268,10 @@ class SettingsManager(
       }
       if (newSettings.readonlyPopupSize != currentSettings.readonlyPopupSize) {
         putFloat("readonly_modal_compact_height_factor", newSettings.readonlyPopupSize.sliderPosition)
+      }
+      if (newSettings.lastMainPair != currentSettings.lastMainPair) {
+        putString("last_main_source_language", newSettings.lastMainPair?.sourceCode)
+        putString("last_main_target_language", newSettings.lastMainPair?.targetCode)
       }
       if (newSettings.overlayLanguages != currentSettings.overlayLanguages) {
         val overlayLanguages = newSettings.overlayLanguages

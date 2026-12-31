@@ -17,6 +17,8 @@
 
 package dev.davidv.translator
 
+data class MainLanguagePair(val sourceCode: String, val targetCode: String)
+
 sealed interface MainSelection {
   // The catalog always carries English, but until another language is installed there is no
   // pair to translate.
@@ -41,6 +43,13 @@ class MainSelectionRules(
   fun initial(): MainSelection {
     if (!availability.hasLanguages) return MainSelection.NoLanguages
     val targets = availability.targetLanguages()
+    settings.lastMainPair?.let { pair ->
+      val source = sources.firstOrNull { it.code == pair.sourceCode }
+      val target = targets.firstOrNull { it.code == pair.targetCode }
+      if (source != null && target != null && source != target && canTranslate(source, target)) {
+        return MainSelection.Ready(source, TargetTabs.of(target))
+      }
+    }
     val defaultTarget = targets.firstOrNull { it.code == settings.defaultTargetLanguageCode }
     val candidates = listOfNotNull(defaultTarget) + targets.filter { it.isEnglish } + targets
     val selection =

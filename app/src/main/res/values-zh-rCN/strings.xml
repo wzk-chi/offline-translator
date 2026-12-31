@@ -271,7 +271,7 @@
     <string name="a11y_clear_input">清空输入</string>
     <string name="a11y_resize_split">调整输入和输出区域的大小</string>
     <string name="a11y_paste">粘贴</string>
-    <string name="a11y_voice_input">语音输入</string>
+    <string name="a11y_voice_input">按住说话</string>
     <string name="a11y_detected_language_toast">检测到的语言提示</string>
     <string name="a11y_switch_detected_language">切换到检测到的语言</string>
     <string name="a11y_torch_on">手电筒已开启</string>
@@ -345,13 +345,15 @@
     <string name="direction_no_source">当前无法从%1$s翻译，请更换源语言。</string>
     <string name="direction_no_target">当前无法译成%1$s，请更换目标语言。</string>
     <string name="voice_replace_unsaved">语音输入将替换尚未保存的原文。</string>
-    <string name="dictation_empty">没有听清，请点麦克风重试</string>
+    <string name="dictation_empty">没有听清，请按住麦克风重试</string>
     <string name="dictation_unsupported">暂不支持%1$s离线听写</string>
     <string name="dictation_language_not_installed">请在语言管理中下载%1$s的语音输入模型。</string>
     <string name="dictation_needs_microphone">请允许使用麦克风以进行离线听写</string>
     <string name="dictation_microphone_unavailable">麦克风不可用</string>
     <string name="dictation_failed">离线听写失败</string>
-    <string name="dictation_listening">正在听写…</string>
+    <string name="dictation_processing">识别中…</string>
+    <string name="dictation_hold_again">请再次按住麦克风说话</string>
+    <string name="dictation_listening">正在听写，松开结束</string>
     <string name="feature_asr">语音输入</string>
-    <string name="a11y_voice_input_stop">停止听写</string>
+    <string name="a11y_voice_input_stop">松开结束</string>
 </resources>

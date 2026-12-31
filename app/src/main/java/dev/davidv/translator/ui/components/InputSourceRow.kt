@@ -43,7 +43,7 @@ private class InputSource(
   val iconRes: Int,
   val label: String,
   val onClick: () -> Unit,
-  val active: Boolean = false,
+  val voice: VoiceInputButton? = null,
 )
 
 // Screen (experimental, gated), voice, camera, photos and documents, in the
@@ -69,9 +69,15 @@ private fun rememberInputSources(
     voiceButton?.let {
       InputSource(
         iconRes = if (it.listening) R.drawable.stop else R.drawable.mic,
-        label = stringResource(if (it.listening) R.string.a11y_voice_input_stop else R.string.a11y_voice_input),
-        onClick = it.onClick,
-        active = it.listening,
+        label = stringResource(
+          when {
+            !it.enabled -> R.string.dictation_processing
+            it.listening -> R.string.a11y_voice_input_stop
+            else -> R.string.a11y_voice_input
+          },
+        ),
+        onClick = if (it.listening) it.onFinish else it.onStart,
+        voice = it,
       )
     }
   return listOfNotNull(
@@ -108,7 +114,9 @@ fun InputSourceRow(
       ActionPillButton(
         iconRes = source.iconRes,
         contentDescription = source.label,
-        active = source.active,
+        modifier = source.voice?.let { Modifier.holdToTalk(it.enabled, it.onStart, it.onFinish) } ?: Modifier,
+        enabled = source.voice?.enabled != false,
+        active = source.voice?.listening == true,
         onClick = source.onClick,
       )
     }
@@ -135,7 +143,7 @@ fun InputSourceMenu(
     ToolIconButton(
       iconRes = R.drawable.more_vert,
       contentDescription = stringResource(R.string.a11y_input_sources),
-      active = sources.any { it.active },
+      active = sources.any { it.voice?.listening == true },
       onClick = { expanded = true },
     )
     DropdownMenu(
@@ -143,7 +151,13 @@ fun InputSourceMenu(
       onDismissRequest = { expanded = false },
     ) {
       sources.forEach { source ->
+        val voice = source.voice
         DropdownMenuItem(
+          modifier = if (voice == null) Modifier else Modifier.holdToTalk(voice.enabled, voice.onStart) {
+            voice.onFinish()
+            expanded = false
+          },
+          enabled = voice?.enabled != false,
           text = { Text(source.label) },
           leadingIcon = {
             Icon(
@@ -153,7 +167,7 @@ fun InputSourceMenu(
             )
           },
           onClick = {
-            expanded = false
+            if (voice == null || voice.listening) expanded = false
             source.onClick()
           },
         )

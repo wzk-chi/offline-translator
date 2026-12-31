@@ -83,6 +83,7 @@ fun InputSection(
   extraTools: (@Composable RowScope.() -> Unit)? = null,
   footer: (@Composable () -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
+  readOnly: Boolean = false,
 ) {
   val context = LocalContext.current
   val inputTextStyle =
@@ -152,13 +153,13 @@ fun InputSection(
           onClick = onToggleInputDict,
         )
       }
-      if (input.isNotEmpty()) {
+      if (!readOnly && input.isNotEmpty()) {
         ToolIconButton(
           iconRes = R.drawable.cancel,
           contentDescription = stringResource(R.string.a11y_clear_input),
           onClick = { onMessage(TranslatorMessage.ClearInput) },
         )
-      } else if (rememberClipboardHasText()) {
+      } else if (!readOnly && rememberClipboardHasText()) {
         ToolIconButton(
           iconRes = R.drawable.paste,
           contentDescription = stringResource(R.string.a11y_paste),
@@ -210,11 +211,12 @@ fun InputSection(
               .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = !inputDictMode,
+                enabled = !readOnly && !inputDictMode,
               ) { focusController.focus() },
         ) {
           StyledTextField(
             text = input,
+            readOnly = readOnly,
             onValueChange = { newInput ->
               onMessage(TranslatorMessage.TextInput(newInput))
             },

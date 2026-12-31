@@ -24,8 +24,8 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +53,21 @@ import dev.davidv.translator.ui.theme.TranslatorTheme
 import kotlinx.coroutines.launch
 
 class StyledTextFieldFocusController {
-  internal var editText: EditText? = null
+  internal var editText: TapWordEditText? = null
+
+  internal fun finishEditing() {
+    val target = editText ?: return
+    val text = target.editableText
+    if (text != null && BaseInputConnection.getComposingSpanStart(text) >= 0) {
+      BaseInputConnection.removeComposingSpans(text)
+      target.sendDraft()
+    }
+    if (target.hasFocus()) {
+      val imm = target.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+      imm?.hideSoftInputFromWindow(target.windowToken, 0)
+      target.clearFocus()
+    }
+  }
 
   fun focus() {
     val target = editText ?: return
@@ -79,6 +93,7 @@ fun StyledTextField(
   onWordTap: ((Int) -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
   onPaste: ((String) -> Unit)? = null,
+  readOnly: Boolean = false,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -93,6 +108,23 @@ fun StyledTextField(
   val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
   val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
   val fontSize = textStyle.fontSize.value
+  if (readOnly) {
+    // A flipped draft remains selectable, with no editor or input connection.
+    AndroidView(
+      modifier = modifier,
+      factory = { DottedUnderlineTextView(it).apply { setTextIsSelectable(true) } },
+      update = { view ->
+        if (view.text.toString() != text) view.text = text
+        view.textSize = fontSize
+        view.setTextColor(textColor)
+        view.wordTapListener = onWordTap
+        view.wordTapMode = wordTapMode
+        view.customSelectionActionModeCallback = actionModeCallback
+        actionModeCallback.setTextView(view)
+      },
+    )
+    return
+  }
   val bringIntoViewRequester = remember { BringIntoViewRequester() }
   val scope = rememberCoroutineScope()
 

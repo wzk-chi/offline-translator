@@ -150,7 +150,9 @@
     <string name="background_mode_auto_detect">Original Image Colors</string>
 
     <!-- voice input -->
-    <string name="dictation_listening">Listening…</string>
+    <string name="dictation_processing">Processing…</string>
+    <string name="dictation_hold_again">Hold the microphone again to speak</string>
+    <string name="dictation_listening">Listening… Release to finish</string>
     <string name="dictation_needs_microphone">Voice input needs microphone access</string>
     <string name="dictation_microphone_unavailable">The microphone is not available</string>
     <string name="dictation_too_slow">This device is too slow to keep up with your voice</string>
@@ -338,8 +340,8 @@
     <string name="a11y_clear_input">Clear input</string>
     <string name="a11y_resize_split">Resize input and output areas</string>
     <string name="a11y_paste">Paste</string>
-    <string name="a11y_voice_input">Voice input</string>
-    <string name="a11y_voice_input_stop">Stop listening</string>
+    <string name="a11y_voice_input">Hold to talk</string>
+    <string name="a11y_voice_input_stop">Release to finish</string>
     <string name="a11y_detected_language_toast">Detected language toast</string>
     <string name="a11y_switch_detected_language">Switch to detected language</string>
     <string name="a11y_torch_on">Torch on</string>
@@ -400,6 +402,6 @@
     <string name="direction_no_source">%1$s is unavailable as a source. Choose another source language.</string>
     <string name="direction_no_target">%1$s is unavailable as a target. Choose another target language.</string>
     <string name="voice_replace_unsaved">Voice input will replace your unsaved text.</string>
-    <string name="dictation_empty">No speech recognized. Tap the microphone to try again.</string>
+    <string name="dictation_empty">No speech recognized. Hold the microphone to try again.</string>
     <string name="dictation_unsupported">Offline voice input is unavailable for %1$s.</string>
 </resources>

@@ -526,7 +526,13 @@ fun MainScreen(
                   iconRes = R.drawable.rotate_right,
                   contentDescription = stringResource(if (flipped) R.string.home_reset_card else R.string.home_flip_card),
                   active = flipped,
-                  onClick = { flipped = !flipped },
+                  onClick = {
+                    if (!flipped) {
+                      if (focusSide == ConversationSide.UPPER) focusSide = null
+                      upperFocus.finishEditing()
+                    }
+                    flipped = !flipped
+                  },
                 )
               }
               val cardFooter: @Composable (Boolean) -> Unit = { upper ->
@@ -574,6 +580,7 @@ fun MainScreen(
                   from = if (upper) from else inputLanguage,
                   onMessage = inputMessage,
                   focusController = inputFocusController,
+                  readOnly = upper && flipped,
                   fontFactor = settings.fontFactor,
                   showTransliteration = settings.showTransliterationOnInput,
                   canInputDict = canInputDict,
@@ -621,7 +628,7 @@ fun MainScreen(
                   header = if (home != null || settings.multiTargetEnabled) { { panelHeader(upper, true, to) } } else null,
                   extraTools = if (upper && home != null) flipTools else null,
                   footer = if (home != null) { { cardFooter(upper) } } else null,
-                  onTapToEdit = editOtherSide,
+                  onTapToEdit = if (upper && flipped) null else editOtherSide,
                   textStyle =
                     MaterialTheme.typography.bodyLarge.copy(
                       fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),

@@ -26,6 +26,7 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
+import dev.davidv.translator.MainLanguagePair
 import dev.davidv.translator.MainSelection
 import dev.davidv.translator.MainSelectionRules
 import dev.davidv.translator.OverlaySource
@@ -150,6 +151,8 @@ class TranslationSession(
   initialText: String,
   historyStore: TranslationHistoryStore? = null,
 ) {
+  // Shared-text popups and bubbles use the configured defaults independently.
+  private val isMainSession = historyStore != null
   private val _selection = MutableStateFlow(selectionRules().initial())
   val selection: StateFlow<MainSelection> = _selection.asStateFlow()
 
@@ -267,6 +270,13 @@ class TranslationSession(
           listOfNotNull(previous.source, previous.target, _textIssue.value?.missing, detection.value?.language).any {
             lastAvailability.translationFiles(it) != availability.translationFiles(it)
           }
+        // A source chosen from a suggestion can become usable only after its model downloads.
+        if (previous is MainSelection.Ready && relevantChange &&
+          (!lastAvailability.canBeSource(previous.source) || !lastAvailability.canBeTarget(previous.target)) &&
+          availability.canBeSource(previous.source) && availability.canBeTarget(previous.target)
+        ) {
+          rememberMainPair(previous)
+        }
         lastAvailability = availability
         // Preserve selected targets while a model is being installed.
         val next =
@@ -412,7 +422,7 @@ class TranslationSession(
   fun setDefaultTarget(language: Language) {
     val availability = languageStateManager.languageState.value
     settingsManager.update {
-      val updated = it.copy(defaultTargetLanguageCode = language.code)
+      val updated = it.copy(defaultTargetLanguageCode = language.code, lastMainPair = null)
       if (availability.hasLanguages) usableDefaults(updated, availability) else updated
     }
     when (val selection = _selection.value) {
@@ -420,7 +430,9 @@ class TranslationSession(
       // first selection starts from once one is.
       MainSelection.NoLanguages -> Unit
       is MainSelection.Ready ->
-        select(selectionRules(availability).withDefaultTarget(selection, language), preserveCurrent = true)
+        // A change in Settings should not overwrite an explicitly configured default source
+        // with the source that happens to be open on the translation screen.
+        select(selectionRules(availability).withDefaultTarget(selection, language), preserveCurrent = true, rememberPair = false)
     }
   }
 
@@ -598,10 +610,8 @@ class TranslationSession(
     retranslate(selection)
   }
 
-  fun hasUnsavedDraft(side: ConversationSide): Boolean {
-    val current = draft(side)
-    return current.needsReplacementConfirmation(history?.isSaved(current) == true)
-  }
+  internal fun unsavedDraft(side: ConversationSide): ConversationDraft? =
+    draft(side).takeIf { it.needsReplacementConfirmation(history?.isSaved(it) == true) }
 
   private fun draft(side: ConversationSide): ConversationDraft =
     if (side == ConversationSide.UPPER) upperDraft else lowerDraft
@@ -727,7 +737,18 @@ class TranslationSession(
     }
   }
 
-  private fun select(next: MainSelection.Ready, preserveCurrent: Boolean = false) {
+  private fun rememberMainPair(next: MainSelection.Ready) {
+    if (!isMainSession || next.source == next.target || !languageStateManager.canTranslate(next.source, next.target)) return
+    val pair = MainLanguagePair(next.source.code, next.target.code)
+    settingsManager.update { it.copy(lastMainPair = pair) }
+  }
+
+  private fun select(
+    next: MainSelection.Ready,
+    preserveCurrent: Boolean = false,
+    rememberPair: Boolean = true,
+  ) {
+    if (rememberPair) rememberMainPair(next)
     history?.flush()
     syncDraftLanguages(
       _selection.value, next,
@@ -963,7 +984,7 @@ class TranslationSession(
   private fun selectionRules(availability: LanguageAvailabilityState = languageStateManager.languageState.value) =
     MainSelectionRules(
       availability,
-      settingsManager.settings.value,
+      settingsManager.settings.value.let { if (isMainSession) it else it.copy(lastMainPair = null) },
       languageMetadataManager.metadata.value,
       languageStateManager::canTranslate,
     )

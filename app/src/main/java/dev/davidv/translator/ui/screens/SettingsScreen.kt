@@ -507,7 +507,7 @@ fun SettingsScreen(
             selectedName = settings.defaultSource.fixedCode?.let { catalog.languageByCode(it)?.localizedName() },
             availableLanguages = sourceLanguages.filter { it.code != settings.defaultTargetLanguageCode },
             onLanguageSelected = { language ->
-              onSettingsChange { it.copy(defaultSource = StoredSource.Fixed(language.code)) }
+              onSettingsChange { it.copy(defaultSource = StoredSource.Fixed(language.code), lastMainPair = null) }
             },
           )
 
