@@ -39,6 +39,17 @@ class SessionTransitionsTest {
   private val fr = lang("fr")
 
   @Test
+  fun switchingRolesKeepsVisibleTextAndDoesNotRecordAnUneditedTranslation() {
+    val old = ConversationDraft(text = "stale", composing = true)
+    val visible = old.asVisibleInput("Hello")
+    assertEquals("Hello", visible.text)
+    assertEquals(false, visible.composing)
+    assertEquals(false, visible.historyEligible)
+    assertEquals("", old.asVisibleInput("").text)
+    assertEquals(old.id, old.asVisibleInput("stale").id)
+  }
+
+  @Test
   fun languageControlsFollowActiveInputSide() {
     val source = TranslatorMessage.FromLang(es)
     val target = TranslatorMessage.ToLang(fr)

@@ -15,9 +15,13 @@
     <string name="home_replace_draft_description">Voice input will replace this untranslated draft.</string>
     <string name="home_replace_draft_confirm">Continue</string>
     <string name="home_history_pair">%1$s → %2$s</string>
+    <string name="home_history_today">Today</string>
+    <string name="home_history_pick_date">Choose date…</string>
+    <string name="home_history_all_dates">All dates</string>
+    <string name="home_history_day_empty">No translations on this date</string>
     <string name="home_history_favorites">Favorites only</string>
     <string name="home_history_empty">Translations appear here automatically</string>
-    <string name="home_history_no_favorites">No favorites yet</string>
+    <string name="home_history_no_favorites">No favorites for this filter</string>
     <string name="home_copy_original">Copy original</string>
     <string name="home_copied">Copied</string>
 </resources>

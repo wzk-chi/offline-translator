@@ -32,6 +32,11 @@ internal data class ConversationDraft(
   val historyEligible: Boolean = true,
 )
 
+// A tap promotes exactly the visible translation, never an older draft for that language.
+// A promoted result becomes eligible for history only after a real edit.
+internal fun ConversationDraft.asVisibleInput(visible: String): ConversationDraft =
+  if (text == visible) copy(composing = false) else ConversationDraft(text = visible, historyEligible = false)
+
 // A correction can bring a second draft into a language that already has one.
 internal class DraftCache {
   private val drafts = mutableMapOf<Pair<ConversationSide, String>, ArrayDeque<ConversationDraft>>()

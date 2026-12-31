@@ -33,6 +33,8 @@ data class HistoryTranslation(
   val toCode: String,
   val sourceText: String,
   val targetText: String,
+  // Capture completion time before the recorder delays/coalesces disk writes.
+  val translatedAt: Long = System.currentTimeMillis(),
 )
 
 class TranslationHistoryStore(context: Context) {
@@ -55,7 +57,7 @@ class TranslationHistoryStore(context: Context) {
         return@edit
       }
       val existing = previous?.takeUnless { it.favorite }
-      val now = System.currentTimeMillis()
+      val now = result.translatedAt
       val entry =
         TranslationHistoryEntry(
           id = existing?.id ?: UUID.randomUUID().toString(),

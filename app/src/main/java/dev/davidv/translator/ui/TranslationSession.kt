@@ -199,6 +199,8 @@ class TranslationSession(
   private var ocrCache: OcrCacheEntry? = null
 
   private var translationJob: Job? = null
+  // Preserve alternatives and transliteration if the user taps back without editing.
+  private var previousTranslation: TranslatedText? = null
 
   // A cancelled image run's cleanup can land after its replacement has started, so each run
   // clears only its own token instead of a shared boolean. The regions it found die with it.
@@ -421,7 +423,9 @@ class TranslationSession(
     history?.flush()
     val side = _activeInputSide.value
     if (history != null && _input.value is MainInput.Text) {
-      editConversationText(side, "")
+      setDraft(ConversationSide.LOWER, ConversationDraft())
+      setDraft(ConversationSide.UPPER, ConversationDraft())
+      resetInput(MainInput.Text(""), side)
     } else if (history != null) {
       restoreConversation()
     } else {
@@ -490,15 +494,27 @@ class TranslationSession(
   fun activateConversationSide(side: ConversationSide): Boolean {
     val selection = _selection.value as? MainSelection.Ready ?: return false
     if (history == null || !canUseSide(selection, side)) return false
-    if (_activeInputSide.value == side && _input.value is MainInput.Text) return true
+    val previousSide = _activeInputSide.value
+    if (previousSide == side && _input.value is MainInput.Text) return true
     history.flush()
-    _activeInputSide.value = side
     if (_input.value !is MainInput.Text) {
-      ocrCache = null
-      _input.value = MainInput.Text(lowerDraft.text)
+      resetInput(MainInput.Text(lowerDraft.text), side)
+      retranslate(selection)
+      return true
     }
-    _output.value = null
-    retranslate(selection)
+
+    val source = draft(previousSide)
+    val visible = _output.value
+    val restored = previousTranslation?.takeIf { it.translated == source.text }
+    invalidateRequest()
+    previousTranslation = visible
+    setDraft(previousSide, source.copy(composing = false))
+    setDraft(side, draft(side).asVisibleInput(visible?.translated.orEmpty()))
+    _input.value = MainInput.Text(lowerDraft.text)
+    _output.value = restored ?: source.text.takeIf { it.isNotEmpty() }?.let { TranslatedText(it, null) }
+    _textIssue.value = null
+    detection.value = null
+    _activeInputSide.value = side
     return true
   }
 
@@ -568,7 +584,10 @@ class TranslationSession(
   }
 
   internal fun unsavedDraft(side: ConversationSide): ConversationDraft? =
-    draft(side).takeIf { it.needsReplacementConfirmation(history?.isSaved(it) == true) }
+    draft(side).takeIf {
+      val visible = side == _activeInputSide.value || it.text == _output.value?.translated
+      visible && it.needsReplacementConfirmation(history?.isSaved(it) == true)
+    }
 
   private fun draft(side: ConversationSide): ConversationDraft =
     if (side == ConversationSide.UPPER) upperDraft else lowerDraft
@@ -734,6 +753,7 @@ class TranslationSession(
   }
 
   private fun invalidateRequest(): Long {
+    previousTranslation = null
     history?.cancel()
     _requestVersions.value += 1
     translationJob?.cancel()

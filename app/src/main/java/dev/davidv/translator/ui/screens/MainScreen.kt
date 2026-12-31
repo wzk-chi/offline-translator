@@ -24,6 +24,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -46,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,6 +103,7 @@ import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.SpeechState
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TextIssue
+import dev.davidv.translator.ui.TextIssueKind
 import dev.davidv.translator.ui.components.ActionPillButton
 import dev.davidv.translator.ui.components.AlternativesDrawer
 import dev.davidv.translator.ui.components.AlternativesTarget
@@ -129,10 +134,12 @@ import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.LocalAppSurfaces
+import dev.davidv.translator.ui.theme.LocalLayoutDensity
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(
   // Navigation
@@ -236,6 +243,7 @@ fun MainScreen(
     {
       val side = if (state.side == ConversationSide.UPPER) ConversationSide.LOWER else ConversationSide.UPPER
       if (state.viewModel.translation.activateConversationSide(side)) {
+        if (speech.target == SpeechTarget.INPUT || speech.target == SpeechTarget.OUTPUT) onStopAudio()
         focusSide = side
       } else {
         Toast.makeText(context, R.string.home_reverse_unavailable, Toast.LENGTH_SHORT).show()
@@ -270,7 +278,8 @@ fun MainScreen(
   val showOnlyOutputInReadonlyModal =
     launchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
-  val layoutDensity = AppLayout.density
+  val keyboardOpen = home != null && displayImage == null && WindowInsets.isImeVisible
+  val layoutDensity = if (keyboardOpen) LayoutDensity.Compact else AppLayout.density
   val dimens = layoutDensity.dimens
   val directionalMessage: (TranslatorMessage) -> Unit = { message ->
     onMessage(message.forInputSide(home?.side ?: ConversationSide.LOWER))
@@ -375,6 +384,12 @@ fun MainScreen(
                 if (!flipped) {
                   if (focusSide == ConversationSide.UPPER) focusSide = null
                   upperFocus.finishEditing()
+                  if (home.side == ConversationSide.UPPER) {
+                    inputDictMode = false
+                  } else {
+                    outputTapMode = OutputTapMode.None
+                    alternativesTarget = null
+                  }
                 }
                 flipped = !flipped
               }
@@ -512,7 +527,7 @@ fun MainScreen(
 
               val compact = layoutDensity == LayoutDensity.Compact || parentHeight < 285.dp
               val panelHeader: @Composable (Boolean, Boolean, Language) -> Unit = { upper, translated, language ->
-                if (settings.multiTargetEnabled && (if (home != null) upper else translated)) {
+                if (!(upper && flipped) && settings.multiTargetEnabled && (if (home != null) upper else translated)) {
                   TargetTabsHeader(
                     tabs = targetTabs,
                     active = baseTo,
@@ -592,7 +607,7 @@ fun MainScreen(
                   from = if (upper) from else inputLanguage,
                   onMessage = inputMessage,
                   focusController = inputFocusController,
-                  readOnly = upper && flipped,
+                  flippedHint = if (upper && flipped) holdMicHint(baseTo.code) else null,
                   fontFactor = settings.fontFactor,
                   showTransliteration = settings.showTransliterationOnInput,
                   canInputDict = canInputDict,
@@ -613,11 +628,25 @@ fun MainScreen(
                   sourceActions = sourceActions,
                   onCameraClick = openCamera,
                   screenTranslateEnabled = settings.experimentalScreenTranslate,
-                  detectedSection = detectedLanguageSection.takeUnless { upper },
+                  detectedSection = when {
+                    upper -> null
+                    flipped && textIssue != null &&
+                      textIssue.kind != TextIssueKind.Translating && textIssue.kind != TextIssueKind.Detecting -> {
+                      {
+                        Box(Modifier.heightIn(max = 64.dp)) {
+                          TextIssueContent(
+                            textIssue, languageState, downloads, directionalMessage,
+                            onDownload, onCancelDownload, onRetryText,
+                          )
+                        }
+                      }
+                    }
+                    else -> detectedLanguageSection
+                  },
                   modifier = paneModifier.testTag("export-section:Input"),
                   header = if (home != null) { { panelHeader(upper, false, inputLanguage) } } else null,
                   listeningPrompt = prompt(upper),
-                  footer = if (home != null) { { cardFooter(upper) } } else null,
+                  footer = if (home != null && (!keyboardOpen || parentHeight >= 210.dp)) { { cardFooter(upper) } } else null,
                   onDraftChange = home?.let { state ->
                     { text, composing -> state.viewModel.translation.editConversationText(state.side, text, composing) }
                   },
@@ -639,7 +668,7 @@ fun MainScreen(
                   label = to.localizedName(),
                   header = if (home != null || settings.multiTargetEnabled) { { panelHeader(upper, true, to) } } else null,
                   listeningPrompt = prompt(upper),
-                  footer = if (home != null) { { cardFooter(upper) } } else null,
+                  footer = if (home != null && (!keyboardOpen || parentHeight >= 320.dp || (upper && flipped))) { { cardFooter(upper) } } else null,
                   extraTools = if (home == null) null else {
                     {
                       ToolIconButton(
@@ -649,6 +678,7 @@ fun MainScreen(
                       )
                     }
                   },
+                  flippedHint = if (upper && flipped) holdMicHint(baseTo.code) else null,
                   onTapToEdit = if (upper && flipped) null else editOtherSide,
                   textStyle =
                     MaterialTheme.typography.bodyLarge.copy(
@@ -770,17 +800,23 @@ fun MainScreen(
                   Modifier.fillMaxWidth()
                     .layout { measurable, constraints ->
                       val upperFraction =
-                        if (parentHeight < 235.dp) {
-                          if (home.side == ConversationSide.UPPER) 0.61f else 0.39f
-                        } else {
-                          1f - splitFraction.floatValue
+                        when {
+                          !keyboardOpen && parentHeight >= 235.dp -> 1f - splitFraction.floatValue
+                          home.side == ConversationSide.UPPER -> 0.61f
+                          flipped && keyboardOpen -> 0.45f
+                          else -> 0.39f
                         }
                       val height = (constraints.maxHeight * upperFraction).roundToInt()
                       val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                       layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                     }.graphicsLayer { rotationZ = if (flipped) 180f else 0f }
                 val lowerModifier = Modifier.fillMaxWidth().weight(1f)
-                if (home.side == ConversationSide.UPPER) inputPanel(upperModifier, true) else outputPanel(upperModifier, true)
+                val panel: @Composable (Modifier, Boolean) -> Unit = { modifier, upper ->
+                  CompositionLocalProvider(LocalLayoutDensity provides layoutDensity) {
+                    if (upper == (home.side == ConversationSide.UPPER)) inputPanel(modifier, upper) else outputPanel(modifier, upper)
+                  }
+                }
+                panel(upperModifier, true)
                 if (compact || parentHeightPx <= 0f) {
                   Spacer(modifier = Modifier.height(dimens.sectionSpacing))
                 } else {
@@ -789,7 +825,7 @@ fun MainScreen(
                     onDragStopped = { onInputSplitChange(InputSplit(splitFraction.floatValue)) },
                   )
                 }
-                if (home.side == ConversationSide.UPPER) outputPanel(lowerModifier, false) else inputPanel(lowerModifier, false)
+                panel(lowerModifier, false)
               } else {
                 if (!showOnlyOutputInReadonlyModal && displayImage == null) {
                   inputPanel(
@@ -819,7 +855,7 @@ fun MainScreen(
             }
           }
         }
-        if (home != null) languageRow()
+        if (home != null && !keyboardOpen) languageRow()
       }
     }
   }

@@ -94,7 +94,6 @@ fun StyledTextField(
   onWordTap: ((Int) -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
   onPaste: ((String) -> Unit)? = null,
-  readOnly: Boolean = false,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -109,21 +108,6 @@ fun StyledTextField(
   val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
   val hintColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
   val fontSize = textStyle.fontSize.value
-  if (readOnly) {
-    // A flipped draft remains selectable, with no editor or input connection.
-    AndroidView(
-      modifier = modifier,
-      factory = { DottedUnderlineTextView(it).apply { setTextIsSelectable(true) } },
-      update = { view ->
-        view.bindSelectableText(text, fontSize, textColor)
-        view.wordTapListener = onWordTap
-        view.wordTapMode = wordTapMode
-        view.customSelectionActionModeCallback = actionModeCallback
-        actionModeCallback.setTextView(view)
-      },
-    )
-    return
-  }
   val bringIntoViewRequester = remember { BringIntoViewRequester() }
   val scope = rememberCoroutineScope()
 

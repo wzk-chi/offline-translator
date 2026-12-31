@@ -26,12 +26,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,5 +125,18 @@ fun TranslationCard(
         }
       }
     }
+  }
+}
+
+// The inverted side is read by the other speaker. Never attach an editor or a selection menu here.
+@Composable
+internal fun FlippedText(text: String, hint: String, style: TextStyle) {
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    if (text.isNotBlank()) Text(text, style = style, modifier = Modifier.padding(bottom = 8.dp))
+    Text(
+      hint,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+    )
   }
 }

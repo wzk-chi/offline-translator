@@ -15,9 +15,13 @@
     <string name="home_replace_draft_description">语音输入会替换尚未翻译的草稿。</string>
     <string name="home_replace_draft_confirm">继续</string>
     <string name="home_history_pair">%1$s → %2$s</string>
+    <string name="home_history_today">今天</string>
+    <string name="home_history_pick_date">选择日期…</string>
+    <string name="home_history_all_dates">全部日期</string>
+    <string name="home_history_day_empty">这一天没有翻译记录</string>
     <string name="home_history_favorites">只看收藏</string>
     <string name="home_history_empty">译文会自动显示在这里</string>
-    <string name="home_history_no_favorites">还没有收藏</string>
+    <string name="home_history_no_favorites">当前筛选下没有收藏</string>
     <string name="home_copy_original">复制原文</string>
     <string name="home_copied">已复制</string>
 </resources>

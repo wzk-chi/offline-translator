@@ -84,7 +84,7 @@ fun InputSection(
   listeningPrompt: String? = null,
   footer: (@Composable () -> Unit)? = null,
   onDraftChange: ((String, Boolean) -> Unit)? = null,
-  readOnly: Boolean = false,
+  flippedHint: String? = null,
 ) {
   val context = LocalContext.current
   val inputTextStyle =
@@ -140,7 +140,10 @@ fun InputSection(
           onClick = { Toast.makeText(context, R.string.feature_unavailable_tts, Toast.LENGTH_SHORT).show() },
         )
       }
-      if (canInputDict) {
+      if (flippedHint != null && input.isNotEmpty()) {
+        CopyCardText(input, stringResource(R.string.home_copy_original))
+      }
+      if (flippedHint == null && canInputDict) {
         ToolIconButton(
           iconRes = R.drawable.dictionary_book,
           contentDescription =
@@ -155,14 +158,14 @@ fun InputSection(
           onClick = onToggleInputDict,
         )
       }
-      if (onDraftChange != null || (!readOnly && input.isNotEmpty())) {
+      if (onDraftChange != null || input.isNotEmpty()) {
         ToolIconButton(
           iconRes = R.drawable.cancel,
           contentDescription = stringResource(R.string.a11y_clear_input),
           onClick = { onMessage(TranslatorMessage.ClearInput) },
         )
       }
-      if (!readOnly && input.isEmpty() && rememberClipboardHasText()) {
+      if (flippedHint == null && input.isEmpty() && rememberClipboardHasText()) {
         ToolIconButton(
           iconRes = R.drawable.paste,
           contentDescription = stringResource(R.string.a11y_paste),
@@ -197,7 +200,9 @@ fun InputSection(
         null
       },
     body = {
-      Column(modifier = Modifier.fillMaxSize()) {
+      if (flippedHint != null) {
+        FlippedText(input, flippedHint, inputTextStyle)
+      } else Column(modifier = Modifier.fillMaxSize()) {
         Column(
           modifier =
             Modifier
@@ -214,12 +219,11 @@ fun InputSection(
               .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = !readOnly && !inputDictMode,
+                enabled = !inputDictMode,
               ) { focusController.focus() },
         ) {
           StyledTextField(
             text = input,
-            readOnly = readOnly,
             onValueChange = { newInput ->
               onMessage(TranslatorMessage.TextInput(newInput))
             },

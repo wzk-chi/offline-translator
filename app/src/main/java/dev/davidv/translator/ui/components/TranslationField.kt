@@ -71,6 +71,19 @@ import dev.davidv.translator.TranslatedText
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.TranslatorTheme
 
+@Composable
+internal fun CopyCardText(text: String, label: String) {
+  val context = LocalContext.current
+  ToolIconButton(
+    iconRes = R.drawable.copy,
+    contentDescription = label,
+    onClick = {
+      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+      clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    },
+  )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TranslationField(
@@ -102,6 +115,7 @@ fun TranslationField(
   onVoiceSelected: (String, String) -> Unit = { _, _ -> },
   extraTools: (@Composable RowScope.() -> Unit)? = null,
   listeningPrompt: String? = null,
+  flippedHint: String? = null,
   footer: (@Composable () -> Unit)? = null,
   onTapToEdit: (() -> Unit)? = null,
   emptyContent: (@Composable () -> Unit)? = null,
@@ -158,58 +172,54 @@ fun TranslationField(
           )
         }
 
-        ToolIconButton(
-          iconRes = R.drawable.alt_route,
-          contentDescription =
-            stringResource(
-              if (tapMode == OutputTapMode.Alternatives) {
-                R.string.a11y_alternatives_mode_on
-              } else {
-                R.string.a11y_alternatives_mode_off
-              },
-            ),
-          active = tapMode == OutputTapMode.Alternatives,
-          onClick = onToggleAlternativesMode ?: {},
-        )
+        if (flippedHint == null) {
+          if (text.source.isNotBlank() || text.alternatives.isNotEmpty()) {
+            ToolIconButton(
+              iconRes = R.drawable.alt_route,
+              contentDescription =
+                stringResource(
+                  if (tapMode == OutputTapMode.Alternatives) {
+                    R.string.a11y_alternatives_mode_on
+                  } else {
+                    R.string.a11y_alternatives_mode_off
+                  },
+                ),
+              active = tapMode == OutputTapMode.Alternatives,
+              onClick = onToggleAlternativesMode ?: {},
+            )
+          }
 
-        if (dictionaryAvailable) {
-          ToolIconButton(
-            iconRes = R.drawable.dictionary_book,
-            contentDescription =
-              stringResource(
-                if (tapMode == OutputTapMode.Dictionary) {
-                  R.string.a11y_dictionary_mode_on
-                } else {
-                  R.string.a11y_dictionary_mode_off
-                },
-              ),
-            active = tapMode == OutputTapMode.Dictionary,
-            onClick = onToggleDictionaryMode ?: {},
-          )
-        } else {
-          ToolIconButton(
-            iconRes = R.drawable.dictionary_book,
-            contentDescription = stringResource(R.string.a11y_dictionary_mode_off),
-            available = false,
-            onClick = onDictionaryUnavailable,
-          )
+          if (dictionaryAvailable) {
+            ToolIconButton(
+              iconRes = R.drawable.dictionary_book,
+              contentDescription =
+                stringResource(
+                  if (tapMode == OutputTapMode.Dictionary) {
+                    R.string.a11y_dictionary_mode_on
+                  } else {
+                    R.string.a11y_dictionary_mode_off
+                  },
+                ),
+              active = tapMode == OutputTapMode.Dictionary,
+              onClick = onToggleDictionaryMode ?: {},
+            )
+          } else {
+            ToolIconButton(
+              iconRes = R.drawable.dictionary_book,
+              contentDescription = stringResource(R.string.a11y_dictionary_mode_off),
+              available = false,
+              onClick = onDictionaryUnavailable,
+            )
+          }
         }
-
-        ToolIconButton(
-          iconRes = R.drawable.copy,
-          contentDescription = stringResource(R.string.a11y_copy_translation),
-          onClick = {
-            val clipboard =
-              context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("Translation", text.translated)
-            clipboard.setPrimaryClip(clip)
-          },
-        )
+        CopyCardText(text.translated, stringResource(R.string.a11y_copy_translation))
       }
       extraTools?.invoke(this)
     },
     body = {
-      if (text == null && emptyContent != null) {
+      if (flippedHint != null) {
+        FlippedText(text?.translated.orEmpty(), flippedHint, textStyle)
+      } else if (text == null && emptyContent != null) {
         Box(
           modifier = if (tapToEdit != null) {
             Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.home_edit_text), onClick = tapToEdit)
