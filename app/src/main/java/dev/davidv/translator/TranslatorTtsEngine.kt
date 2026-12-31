@@ -156,7 +156,7 @@ class TranslatorTtsService : TextToSpeechService() {
     }
 
     val settings = (application as TranslatorApplication).settingsManager.settings.value
-    val baseSpeed = settings.ttsPlaybackSpeedOverrides["${voice.languageCode}:${voice.speakerName}"] ?: settings.ttsPlaybackSpeed
+    val baseSpeed = settings.playbackSpeedFor(voice.languageCode, voice.speakerName)
     val finalSpeed = (baseSpeed * (request.speechRate / 100f)).coerceIn(0.5f, 2.0f)
 
     try {

@@ -516,9 +516,11 @@ fun MainScreen(
                   TargetTabsHeader(
                     tabs = targetTabs,
                     active = baseTo,
-                    candidates = languageState.allLanguages().filter { x ->
-                      x !in targetTabs &&
-                        (languageState.availabilityFor(x)?.hasFromEnglish == true || x.isEnglish)
+                    candidates = remember(languageState, targetTabs) {
+                      languageState.allLanguages().filter { language ->
+                        language !in targetTabs &&
+                          (language.isEnglish || languageState.availabilityFor(language)?.hasFromEnglish == true)
+                      }
                     },
                     showAdd = true,
                     onSwitch = { onMessage(TranslatorMessage.ToLang(it)) },
@@ -527,7 +529,10 @@ fun MainScreen(
                   )
                 } else {
                   Text(
-                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName()),
+                    stringResource(
+                      if (translated) R.string.home_translated else R.string.home_original,
+                      remember(language) { language.nativeName() },
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

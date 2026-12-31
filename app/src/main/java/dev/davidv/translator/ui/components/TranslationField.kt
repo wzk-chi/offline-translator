@@ -239,30 +239,18 @@ fun TranslationField(
                 DottedUnderlineTextView(context).apply {
                   this.tag = "output_textview_tag"
                   this.contentDescription = context.getString(R.string.a11y_output_textview)
-                  this.text = text?.translated ?: ""
-                  this.textSize = fontSize
-                  this.setTextColor(textColor)
-                  this.setTextIsSelectable(true)
-                  this.customSelectionActionModeCallback = actionModeCallback
-                  this.customInsertionActionModeCallback = actionModeCallback
-                  this.underlineRanges = underlineRanges
-                  this.wordHighlightColor = highlightColor
-                  this.highlightRange = highlightRange
-                  this.wordTapListener = onWordTap
-                  this.editTapListener = tapToEdit
-                  this.wordTapMode = tapMode != OutputTapMode.None
-                  actionModeCallback.setTextView(this)
+                  setTextIsSelectable(true)
                 }
               },
               update = { textView ->
-                textView.text = text?.translated ?: ""
-                textView.textSize = fontSize
+                textView.bindSelectableText(text?.translated.orEmpty(), fontSize, textColor)
                 textView.wordTapListener = onWordTap
                 textView.editTapListener = tapToEdit
                 // Toggle selection off/on before re-applying the selection callback,
                 // since leaving the mode re-enables selection.
                 textView.wordTapMode = tapMode != OutputTapMode.None
                 textView.customSelectionActionModeCallback = actionModeCallback
+                textView.customInsertionActionModeCallback = actionModeCallback
                 textView.underlineRanges = underlineRanges
                 textView.wordHighlightColor = highlightColor
                 textView.highlightRange = highlightRange

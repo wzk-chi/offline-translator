@@ -220,6 +220,21 @@ class LiveGlSurfaceView(context: Context) :
     }
   }
 
+  // JNI reads both matrices without modifying them. Keep them local to the render thread.
+  private class FrameGeometry(
+    val surfaceW: Int,
+    val surfaceH: Int,
+    val bufferW: Int,
+    val bufferH: Int,
+    val rotation: Int,
+  ) {
+    private val dims = canonicalDims(surfaceW, surfaceH)
+    val width = dims.first
+    val height = dims.second
+    val uv = computeUvMat(bufferW, bufferH, width, height, rotation)
+    val display = displayXform(width, height)
+  }
+
   /** Owns the EGL context + OES texture + SurfaceTexture + native
    *  renderer; all GL touches happen here. Woken per camera frame by
    *  `onFrameAvailable`. */
@@ -328,6 +343,7 @@ class LiveGlSurfaceView(context: Context) :
       }
       publishCameraSurface(Surface(st))
 
+      var geometry: FrameGeometry? = null
       while (true) {
         synchronized(lock) {
           while (running && !frameAvailable) {
@@ -348,20 +364,21 @@ class LiveGlSurfaceView(context: Context) :
         val cbw = camBufW
         val cbh = camBufH
         if (sw <= 0 || sh <= 0 || pipeline == 0L || cbw <= 0 || cbh <= 0) continue
-        val (cw, ch) = canonicalDims(sw, sh)
-        val uv = computeUvMat(cbw, cbh, cw, ch, rotQuadrant)
-        val dx = displayXform(cw, ch)
+        val rotation = rotQuadrant
+        val frame = geometry?.takeIf {
+          it.surfaceW == sw && it.surfaceH == sh && it.bufferW == cbw && it.bufferH == cbh && it.rotation == rotation
+        } ?: FrameGeometry(sw, sh, cbw, cbh, rotation).also { geometry = it }
         val packed =
           LivePipelineJni.processFrameGl(
             pipeline,
             rendererPtr,
             cameraTexId,
-            cw,
-            ch,
+            frame.width,
+            frame.height,
             sw,
             sh,
-            uv,
-            dx,
+            frame.uv,
+            frame.display,
             st.timestamp,
           )
         EGL14.eglSwapBuffers(eglDisplay, eglSurface)

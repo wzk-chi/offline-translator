@@ -17,6 +17,7 @@
 
 package dev.davidv.translator.ui.components
 
+import android.text.TextUtils
 import android.widget.TextView
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -29,6 +30,13 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.viewinterop.AndroidView
+
+// TextView.setText rebuilds the layout and resets the user's selection even for identical text.
+internal fun TextView.bindSelectableText(value: String, sizeSp: Float, color: Int) {
+  if (!TextUtils.equals(text, value)) text = value
+  textSize = sizeSp
+  if (currentTextColor != color) setTextColor(color)
+}
 
 @Composable
 fun InteractiveText(
@@ -47,22 +55,9 @@ fun InteractiveText(
   val fontSize = style.fontSize.value
 
   AndroidView(
-    factory = { context ->
-      TextView(context).apply {
-        this.text = text
-        this.textSize = fontSize
-        this.setTextColor(textColor)
-        this.setTextIsSelectable(true)
-        this.customSelectionActionModeCallback = actionModeCallback
-        this.customInsertionActionModeCallback = actionModeCallback
-        actionModeCallback.setTextView(this)
-      }
-    },
+    factory = { TextView(it).apply { setTextIsSelectable(true) } },
     update = { textView ->
-      textView.text = text
-      textView.textSize = fontSize
-      textView.setTextColor(textColor)
-      textView.setTextIsSelectable(true)
+      textView.bindSelectableText(text, fontSize, textColor)
       textView.customSelectionActionModeCallback = actionModeCallback
       textView.customInsertionActionModeCallback = actionModeCallback
       actionModeCallback.setTextView(textView)

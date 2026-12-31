@@ -52,6 +52,24 @@ class MainSelectionRulesTest {
     )
   }
 
+  @Test
+  fun languageIndexesFollowInstallChangesAndRetainCatalogOrder() {
+    val before = availability(setOf(es to en, en to fr))
+    val after = before.copy(availableLanguages = before.availableLanguages.map { entry ->
+      if (entry.language != fr) entry else entry.copy(
+        availability = entry.availability.copy(hasToEnglish = true, ocrFiles = true, asrFiles = true),
+      )
+    })
+    assertEquals(listOf(en, es), before.sourceLanguages())
+    assertEquals(listOf(en, fr), before.targetLanguages())
+    assertEquals(listOf(en, es, fr), after.sourceLanguages())
+    assertEquals(listOf(fr), after.sourceLanguages(requireOcr = true))
+    assertEquals(listOf(fr), after.speechSources)
+    assertEquals(false, before.canBeSource(fr))
+    assertEquals(true, after.canBeSource(fr))
+    assertNull(after.availabilityFor(lang("missing")))
+  }
+
   private fun rules(
     directions: Set<Pair<Language, Language>>,
     settings: AppSettings = AppSettings(),

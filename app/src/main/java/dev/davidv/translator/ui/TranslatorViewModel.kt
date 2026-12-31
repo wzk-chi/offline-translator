@@ -40,6 +40,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
@@ -120,8 +123,18 @@ class TranslatorViewModel(
   private val _pendingSharedImage = Channel<Uri>(Channel.CONFLATED)
   val pendingSharedImage: Flow<Uri> = _pendingSharedImage.receiveAsFlow()
 
-  private val _historyEntries = MutableStateFlow<List<TranslationHistoryEntry>>(emptyList())
-  val historyEntries: StateFlow<List<TranslationHistoryEntry>> = _historyEntries.asStateFlow()
+  // Null distinguishes the initial read from an empty history. Recording never needs a subscriber.
+  val historyEntries: StateFlow<List<TranslationHistoryEntry>?> =
+    (historyStore?.entries ?: flowOf(emptyList<TranslationHistoryEntry>()))
+      .retryWhen { cause, _ ->
+        if (cause !is IOException) return@retryWhen false
+        delay(2000)
+        true
+      }.catch { cause ->
+        if (cause !is SerializationException) throw cause
+        Log.w("TranslationHistory", "Could not read translation history")
+        emit(emptyList())
+      }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
   private var initialShareDelivered = false
 
@@ -136,17 +149,6 @@ class TranslatorViewModel(
         // Draft edits and side changes can bypass handleMessage. An invalidated
         // speech result can no longer be applied, so stop recording as well.
         translation.requestVersions.collect { dictation.cancelStaleConversation(it) }
-      }
-      viewModelScope.launch {
-        historyStore.entries
-          .retryWhen { cause, _ ->
-            if (cause !is IOException) return@retryWhen false
-            delay(2000)
-            true
-          }.catch { cause ->
-            if (cause !is SerializationException) throw cause
-            Log.w("TranslationHistory", "Could not read translation history")
-          }.collect { _historyEntries.value = it }
       }
     }
     viewModelScope.launch {

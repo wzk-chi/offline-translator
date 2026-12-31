@@ -377,13 +377,6 @@ class TranslationCoordinator(
     text: String,
   ): SpeechSynthesisResult = speechService.synthesizeSpeech(language, text)
 
-  suspend fun availableTtsVoices(language: Language): List<TtsVoiceOption> = speechService.availableTtsVoices(language)
-
-  suspend fun installedTtsVoices(language: Language): List<uniffi.translator_core.InstalledTtsPack> =
-    speechService.installedTtsVoices(
-      language,
-    )
-
   private fun bitmapFromRgba(
     bytes: ByteArray,
     width: Int,

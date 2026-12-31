@@ -40,9 +40,7 @@ fun TransliterationText(
       TextView(context).apply { setTextIsSelectable(true) }
     },
     update = { textView ->
-      textView.text = text
-      textView.textSize = textSize
-      textView.setTextColor(textColor)
+      textView.bindSelectableText(text, textSize, textColor)
     },
     modifier = modifier,
   )

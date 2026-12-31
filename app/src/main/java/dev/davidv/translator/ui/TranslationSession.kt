@@ -47,6 +47,7 @@ import dev.davidv.translator.wordSelection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -167,8 +168,6 @@ class TranslationSession(
   private val history = historyStore?.let { ConversationHistoryRecorder(scope, it) }
   private val _activeInputSide = MutableStateFlow(ConversationSide.LOWER)
   val activeInputSide: StateFlow<ConversationSide> = _activeInputSide.asStateFlow()
-  private val _lowerText = MutableStateFlow(initialText)
-  val lowerText: StateFlow<String> = _lowerText.asStateFlow()
   private val _upperText = MutableStateFlow("")
   val upperText: StateFlow<String> = _upperText.asStateFlow()
   private var lowerDraft = ConversationDraft(text = initialText, historyEligible = initialText.isBlank())
@@ -199,7 +198,7 @@ class TranslationSession(
 
   private var ocrCache: OcrCacheEntry? = null
 
-  private val runs = TranslationRuns(scope)
+  private var translationJob: Job? = null
 
   // A cancelled image run's cleanup can land after its replacement has started, so each run
   // clears only its own token instead of a shared boolean. The regions it found die with it.
@@ -226,26 +225,15 @@ class TranslationSession(
   )
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private val transliterationInputs =
-    combine(_input, _upperText, _activeInputSide) { input, upper, side -> Triple(input, upper, side) }
-
-  @OptIn(ExperimentalCoroutinesApi::class)
   val inputTransliterated: StateFlow<String?> =
-    combine(transliterationInputs, _selection, settingsManager.settings) {
-        texts, selection, settings ->
-      val (input, upper, side) = texts
+    combine(_input, _upperText, _activeInputSide, _selection, settingsManager.settings) { input, upper, side, selection, settings ->
       val text = if (side == ConversationSide.UPPER) upper else input.text
       val enabled = settings.showTransliterationOnInput && input is MainInput.Text
       if (!enabled || selection !is MainSelection.Ready || text.isBlank()) {
         null
       } else {
-        val from =
-          if (side == ConversationSide.UPPER) {
-            textLanguages(selection, side).first
-          } else {
-            selection.source
-          }
-        TransliterationRequest(text, from, settings.addSpacesForJapaneseTransliteration)
+        val from = if (side == ConversationSide.UPPER) selection.target else selection.source
+        TransliterationRequest(text, from, from.code == "ja" && settings.addSpacesForJapaneseTransliteration)
       }
     }.distinctUntilChanged()
       .mapLatest { request ->
@@ -254,7 +242,7 @@ class TranslationSession(
         } else {
           withContext(Dispatchers.Default) { translationCoordinator.transliterate(request.text, request.from) }
         }
-      }.stateIn(scope, SharingStarted.Eagerly, null)
+      }.stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
 
   init {
     scope.launch {
@@ -276,8 +264,8 @@ class TranslationSession(
         // Preserve selected targets while a model is being installed.
         val next =
           if (previous is MainSelection.Ready && availability.hasLanguages &&
-            previous.targets.tabs.all { tab -> availability.allLanguages().any { it.code == tab.code } } &&
-            availability.allLanguages().any { it.code == previous.source.code }
+            previous.targets.tabs.all { availability.availabilityFor(it) != null } &&
+            availability.availabilityFor(previous.source) != null
           ) previous else selectionRules(availability).reconciled(previous)
         if (next == previous) {
           if (next is MainSelection.Ready && relevantChange) {
@@ -292,7 +280,6 @@ class TranslationSession(
           // A language deletion can leave nothing to translate while a run is in flight.
           MainSelection.NoLanguages -> {
             invalidateRequest()
-            runs.cancel()
             _activeInputSide.value = ConversationSide.LOWER
             detection.value = null
             _output.value = null
@@ -537,16 +524,15 @@ class TranslationSession(
         )
       }
     setDraft(side, next)
-    _output.value = null
-    _textIssue.value = null
     if (side == ConversationSide.LOWER) {
       ocrCache = null
       _input.value = MainInput.Text(text)
       detection.value = null
     }
     if (composing) {
+      _output.value = null
+      _textIssue.value = null
       invalidateRequest()
-      runs.cancel()
       return
     }
     retranslate(selection, debounce = !pasted && text.isNotBlank())
@@ -593,7 +579,6 @@ class TranslationSession(
       _upperText.value = draft.text
     } else {
       lowerDraft = draft
-      _lowerText.value = draft.text
     }
   }
 
@@ -643,11 +628,8 @@ class TranslationSession(
     val current = _input.value
     if (current is MainInput.Text && current.text == text) return
     setDraft(ConversationSide.LOWER, ConversationDraft(text = text))
-    val typed = MainInput.Text(text)
     ocrCache = null
-    _input.value = typed
-    _output.value = null
-    _textIssue.value = null
+    _input.value = MainInput.Text(text)
     detection.value = null
     retranslate(selection, debounce = !pasted && text.isNotBlank())
   }
@@ -743,7 +725,6 @@ class TranslationSession(
 
   private fun resetInput(next: MainInput, side: ConversationSide = ConversationSide.LOWER) {
     invalidateRequest()
-    runs.cancel()
     _activeInputSide.value = side
     ocrCache = null
     _input.value = next
@@ -755,14 +736,15 @@ class TranslationSession(
   private fun invalidateRequest(): Long {
     history?.cancel()
     _requestVersions.value += 1
+    translationJob?.cancel()
+    translationJob = null
     return requestVersion
   }
 
   private fun replaceRun(block: suspend (Long) -> Unit) {
     val version = invalidateRequest()
-    runs.replace { block(version) }
+    translationJob = scope.launch { block(version) }
   }
-
 
   private fun retranslate(selection: MainSelection.Ready, debounce: Boolean = false) {
     val input = _input.value
@@ -770,10 +752,14 @@ class TranslationSession(
     val current = draft(side)
     _output.value = null
     _textIssue.value = null
+    val text = if (side == ConversationSide.UPPER) current.text else input.text
+    if (input is MainInput.Text && (current.composing || text.isBlank())) {
+      invalidateRequest()
+      if (side == ConversationSide.LOWER) detection.value = null
+      return
+    }
     replaceRun { version ->
-      if (input is MainInput.Text && current.composing) return@replaceRun
       if (debounce) delay(300)
-      val text = if (side == ConversationSide.UPPER) current.text else input.text
       if (side == ConversationSide.LOWER && input is MainInput.Text) {
         refreshDetection(text, selection, version)
       }
@@ -788,7 +774,7 @@ class TranslationSession(
   ) {
     if (settingsManager.settings.value.disableCLD) return
     val detected =
-      if (text.isBlank()) {
+      if (text.none { it.isLetter() }) {
         null
       } else {
         detectLanguage(text, selection)
@@ -807,10 +793,9 @@ class TranslationSession(
       languageStateManager.languageState.value.allLanguages(),
     )
 
-
   private suspend fun directionIssue(from: Language, to: Language): TextIssue? {
     val catalog = languageStateManager.catalog.value
-    val issue = textDirectionIssue(from, to, languageStateManager.languageState.value, canTranslate = catalog::canTranslate)
+    val issue = textDirectionIssue(from, to, catalog.availability, canTranslate = catalog::canTranslate)
     val missing = issue?.missing ?: return issue
     val downloadable = withContext(Dispatchers.IO) {
       catalog.planDownload(missing.code, Feature.CORE)?.tasks?.isNotEmpty() == true
@@ -883,7 +868,6 @@ class TranslationSession(
       version == requestVersion && _activeInputSide.value == side && draft == this.draft(side)
     }
   }
-
 
   private suspend fun runImageTranslation(
     image: MainInput.Image,

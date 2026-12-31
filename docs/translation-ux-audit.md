@@ -160,7 +160,7 @@
 
 ### B05　输入节奏、旧结果和清空
 
-[TranslationRuns.kt](../app/src/main/java/dev/davidv/translator/ui/TranslationRuns.kt) 已提供 `replace` 和 `update`。后者会合并连续更新。首页 `editConversationText` 经 `retranslate` 走替换路径，其他文本输入可能走合并路径。先核对实际调用，再决定是否增加等待时间。
+[TranslationSession.kt](../app/src/main/java/dev/davidv/translator/ui/TranslationSession.kt) 统一管理翻译任务。连续输入会取消旧任务，普通输入停顿 300 毫秒后翻译，粘贴直接翻译。检查延迟时应分别验证这两条路径。
 
 - 建议以约 300 毫秒作为连续键入的试验值。粘贴、分享、手动改语言和明确重试可立即翻译。中文输入法正在组词时暂缓翻译，提交后只处理最终文本。
 - 新输入到达立即使旧结果失效。可以清空译文或明确标记旧结果正在更新。不能让旧结果继续被当成当前译文复制、朗读或归档。
@@ -230,7 +230,7 @@
 | 1. 方向与识别 | `MainSelection.kt`、`TargetTabs.kt`、`ui/TranslationSession.kt` 的 `withAutoSource`、`refreshedDetection`、`isUnusableAutoSource`、`textLanguages` | 扩展 `MainSelectionRulesTest`、`TargetTabsTest`、`SessionTransitionsTest`，覆盖 T01–04、T08–10、T14–15 |
 | 2. 草稿与入口 | `select`、`syncDraftLanguages`、`translateInitialText`、`publishText`、`MainActivity.kt`、`ProcessTextActivity.kt`、`ui/TranslatorViewModel.kt` | 补充会话及分享测试，参考 `SharedTextTest`、`ShareIntentInstrumentedTest`，覆盖 T05–07、T11–13、T25–26 |
 | 3. 结果状态与设置 | `ui/screens/TranslatorApp.kt`、`MainScreen.kt`、`SettingsScreen.kt`、`ui/components/LanguageSelector.kt`、`LanguageSelectionRow.kt`、`DetectedLanguageSection.kt` | T16–18。检查共享组件的浏览器、相机和弹窗调用方 |
-| 4. 下载和时序 | `LanguageStateManager.kt`、`TranslationCoordinator.kt`、`ui/TranslationRuns.kt`、会话订阅和历史写入逻辑 | 用可控制返回顺序的替身模拟延迟、失败和能力刷新，覆盖 T19–28 |
+| 4. 下载和时序 | `LanguageStateManager.kt`、`TranslationCoordinator.kt`、`ui/TranslationSession.kt`、会话订阅和历史写入逻辑 | 用可控制返回顺序的替身模拟延迟、失败和能力刷新，覆盖 T19–28 |
 
 ### 每批交付前检查
 

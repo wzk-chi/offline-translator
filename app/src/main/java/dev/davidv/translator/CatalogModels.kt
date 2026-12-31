@@ -12,6 +12,7 @@ import uniffi.bindings.SpeechTranscription
 import uniffi.bindings.TxtLayout
 import uniffi.translator_asr.TranscriptionListener
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 
 typealias CatalogError = CatalogException
 
@@ -119,10 +120,16 @@ class LanguageCatalog private constructor(
   val generatedAt: Long,
   val dictionaryVersion: Int,
   val languageRows: List<LanguageAvailabilityEntry>,
-  val languageList: List<Language>,
-  private val languagesByCode: Map<String, Language>,
-  private val availabilityByCode: Map<String, LangAvailability>,
 ) {
+  val availability = LanguageAvailabilityState(
+    hasLanguages = languageRows.any { !it.language.isEnglish && it.availability.translatorFiles },
+    availableLanguages = languageRows,
+  )
+  val languageList: List<Language> get() = availability.allLanguages()
+
+  // CatalogRepository publishes a new catalog after every model change.
+  private val directions = ConcurrentHashMap<Pair<String, String>, Boolean>()
+
   companion object {
     fun of(handle: CatalogHandle): LanguageCatalog {
       val rows = handle.languageRows()
@@ -149,10 +156,6 @@ class LanguageCatalog private constructor(
               ),
           )
         }
-      val languageList = languageRows.map { it.language }
-      val languagesByCode = languageList.associateBy { it.code }
-      val availabilityByCode =
-        languageRows.associate { row -> row.language.code to row.availability }
       return LanguageCatalog(
         handle = handle,
         baseDir = handle.baseDir(),
@@ -160,18 +163,15 @@ class LanguageCatalog private constructor(
         generatedAt = handle.generatedAt(),
         dictionaryVersion = handle.dictionaryVersion(),
         languageRows = languageRows,
-        languageList = languageList,
-        languagesByCode = languagesByCode,
-        availabilityByCode = availabilityByCode,
       )
     }
   }
 
   val english: Language by lazy {
-    languagesByCode.getValue("en")
+    checkNotNull(languageByCode("en"))
   }
 
-  fun languageByCode(code: String): Language? = languagesByCode[code]
+  fun languageByCode(code: String): Language? = availability.languageByCode(code)
 
   fun dictionaryInfoFor(language: Language): DictionaryInfo? = dictionaryInfo(language.dictionaryCode)
 
@@ -209,9 +209,9 @@ class LanguageCatalog private constructor(
 
   fun hasSpeechModel(languageCode: String): Boolean = handle.speechModelLanguages(languageCode).isNotEmpty()
 
-  fun speechModelLanguages(languageCode: String): List<Language> = handle.speechModelLanguages(languageCode).map(languagesByCode::getValue)
+  fun speechModelLanguages(languageCode: String): List<Language> = handle.speechModelLanguages(languageCode).map { checkNotNull(languageByCode(it)) }
 
-  fun availabilityFor(language: Language?): LangAvailability? = language?.let { availabilityByCode[it.code] }
+  fun availabilityFor(language: Language?): LangAvailability? = availability.availabilityFor(language)
 
   fun hasTtsVoices(languageCode: String): Boolean = handle.hasTtsVoices(languageCode)
 
@@ -256,15 +256,12 @@ class LanguageCatalog private constructor(
 
   fun ttsSampleText(languageCode: String): String? = handle.ttsSampleText(languageCode)
 
-  fun canSwapLanguages(
-    from: Language,
-    to: Language,
-  ): Boolean = handle.canSwapLanguages(from.code, to.code)
+  fun canSwapLanguages(from: Language, to: Language): Boolean = from != to && canTranslate(to, from)
 
   fun canTranslate(
     from: Language,
     to: Language,
-  ): Boolean = handle.canTranslate(from.code, to.code)
+  ): Boolean = directions.getOrPut(from.code to to.code) { handle.canTranslate(from.code, to.code) }
 
   fun warmTranslationModels(
     from: Language,

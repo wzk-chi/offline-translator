@@ -50,11 +50,7 @@ class SpeechService(
       val speechSpeedVoiceName =
         selectedVoiceName
           ?: catalog.availableTtsVoices(language.code).firstOrNull()?.name
-      val speechSpeed =
-        speechSpeedVoiceName
-          ?.let { voiceName -> settings.ttsPlaybackSpeedOverrides["${language.code}:$voiceName"] }
-          ?: settings.ttsPlaybackSpeed
-      val boundedSpeechSpeed = speechSpeed.coerceIn(0.5f, 2.0f)
+      val boundedSpeechSpeed = settings.playbackSpeedFor(language.code, speechSpeedVoiceName).coerceIn(0.5f, 2.0f)
       Log.d(
         "SpeechService",
         "Using TTS pack=$selectedPackId voice=$selectedVoiceName speed=$boundedSpeechSpeed lang=${language.code}",
@@ -121,43 +117,6 @@ class SpeechService(
         },
       )
     }
-
-  suspend fun availableTtsVoices(language: Language): List<TtsVoiceOption> =
-    withContext(Dispatchers.IO) {
-      val catalog = catalogRepository.catalog.value
-      catalog.availableTtsVoices(language.code)
-    }
-
-  suspend fun installedTtsVoices(language: Language): List<uniffi.translator_core.InstalledTtsPack> =
-    withContext(Dispatchers.IO) {
-      val catalog = catalogRepository.catalog.value
-      catalog.installedTtsVoices(language.code)
-    }
-}
-
-data class VoiceOverride(
-  val packId: String?,
-  val voiceName: String,
-)
-
-private const val OVERRIDE_SEPARATOR = "|"
-
-fun encodeVoiceOverride(
-  packId: String,
-  voiceName: String,
-): String = "$packId$OVERRIDE_SEPARATOR$voiceName"
-
-fun parseVoiceOverride(raw: String?): VoiceOverride? {
-  if (raw.isNullOrBlank()) return null
-  val sepIndex = raw.indexOf(OVERRIDE_SEPARATOR)
-  return if (sepIndex < 0) {
-    VoiceOverride(packId = null, voiceName = raw)
-  } else {
-    VoiceOverride(
-      packId = raw.substring(0, sepIndex).takeIf(String::isNotBlank),
-      voiceName = raw.substring(sepIndex + 1),
-    )
-  }
 }
 
 sealed class SpeechSynthesisResult {

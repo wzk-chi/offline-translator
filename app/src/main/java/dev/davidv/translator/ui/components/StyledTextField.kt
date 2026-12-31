@@ -19,6 +19,7 @@ package dev.davidv.translator.ui.components
 
 import android.content.Context
 import android.text.Editable
+import android.text.TextUtils
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
@@ -114,9 +115,7 @@ fun StyledTextField(
       modifier = modifier,
       factory = { DottedUnderlineTextView(it).apply { setTextIsSelectable(true) } },
       update = { view ->
-        if (view.text.toString() != text) view.text = text
-        view.textSize = fontSize
-        view.setTextColor(textColor)
+        view.bindSelectableText(text, fontSize, textColor)
         view.wordTapListener = onWordTap
         view.wordTapMode = wordTapMode
         view.customSelectionActionModeCallback = actionModeCallback
@@ -212,16 +211,15 @@ fun StyledTextField(
         if (focusController != null && focusController.editText === editText) focusController.editText = null
       },
       update = { editText ->
-        if (editText.text.toString() != text) {
+        if (!TextUtils.equals(editText.text, text)) {
           editText.setSessionText(text)
         }
         editText.textSize = fontSize
-        editText.setTextColor(textColor)
-        editText.setHintTextColor(hintColor)
-        editText.hint = placeholder
-        editText.isEnabled = true
-        editText.isFocusable = true
+        if (editText.currentTextColor != textColor) editText.setTextColor(textColor)
+        if (editText.currentHintTextColor != hintColor) editText.setHintTextColor(hintColor)
+        if (!TextUtils.equals(editText.hint, placeholder)) editText.hint = placeholder
         editText.customSelectionActionModeCallback = actionModeCallback
+        editText.customInsertionActionModeCallback = actionModeCallback
         editText.wordTapListener = onWordTap
         editText.draftListener = onDraftChange?.let { { newText, composing -> currentOnDraftChange?.invoke(newText, composing) } }
         // The setter owns isFocusableInTouchMode / cursor visibility, so leave

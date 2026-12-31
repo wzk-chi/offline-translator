@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -39,13 +42,14 @@ class TranslationHistoryStore(context: Context) {
     }
   private val historyKey = stringPreferencesKey("translations_v1")
   private val json = Json { ignoreUnknownKeys = true }
-  val entries: Flow<List<TranslationHistoryEntry>> = storage.data.map { decode(it[historyKey]) }
+  val entries: Flow<List<TranslationHistoryEntry>> =
+    storage.data.map { decode(it[historyKey]) }.flowOn(Dispatchers.Default)
 
-  suspend fun save(result: HistoryTranslation, previousId: String?): String {
+  suspend fun save(result: HistoryTranslation, previousId: String?): String = withContext(Dispatchers.Default) {
     var savedId: String? = null
     storage.edit { preferences ->
       val entries = decode(preferences[historyKey])
-      val previous = entries.find { it.id == previousId }
+      val previous = previousId?.let { id -> entries.find { it.id == id } }
       if (previous != null && previous.sourceText == result.sourceText && previous.targetText == result.targetText) {
         savedId = previous.id
         return@edit
@@ -62,26 +66,51 @@ class TranslationHistoryStore(context: Context) {
           createdAt = existing?.createdAt ?: now,
           updatedAt = now,
         )
-      val updated = limitOrdinaryEntries(listOf(entry) + entries.filterNot { it.id == entry.id })
+      val updated = entries.withNewest(entry)
       preferences[historyKey] = json.encodeToString(updated)
       savedId = entry.id
     }
-    return checkNotNull(savedId)
+    checkNotNull(savedId)
   }
 
-  suspend fun toggleFavorite(id: String) {
+  suspend fun toggleFavorite(id: String): Unit = withContext(Dispatchers.Default) {
     storage.edit { preferences ->
       val entries = decode(preferences[historyKey])
-      val updated = entries.map { if (it.id == id) it.copy(favorite = !it.favorite) else it }
-      preferences[historyKey] = json.encodeToString(limitOrdinaryEntries(updated))
+      val updated = entries.toggleFavoriteById(id)
+      if (updated !== entries) preferences[historyKey] = json.encodeToString(updated)
     }
+    Unit
   }
 
   private fun decode(value: String?): List<TranslationHistoryEntry> =
     value?.let { json.decodeFromString<List<TranslationHistoryEntry>>(it) }.orEmpty()
+}
 
-  private fun limitOrdinaryEntries(entries: List<TranslationHistoryEntry>): List<TranslationHistoryEntry> {
-    var ordinaryCount = 0
-    return entries.filter { it.favorite || ordinaryCount++ < 200 }
+// Keep favorites in chronological order without counting them against the ordinary entry limit.
+private const val HISTORY_LIMIT = 200
+
+internal fun List<TranslationHistoryEntry>.withNewest(entry: TranslationHistoryEntry): List<TranslationHistoryEntry> =
+  buildList {
+    add(entry)
+    var remaining = if (entry.favorite) HISTORY_LIMIT else HISTORY_LIMIT - 1
+    for (item in this@withNewest) {
+      if (item.id == entry.id) continue
+      if (item.favorite || remaining > 0) {
+        add(item)
+        if (!item.favorite) remaining--
+      }
+    }
   }
+
+internal fun List<TranslationHistoryEntry>.toggleFavoriteById(id: String): List<TranslationHistoryEntry> {
+  val index = indexOfFirst { it.id == id }
+  if (index < 0) return this
+  val updated = toMutableList()
+  val entry = updated[index]
+  updated[index] = entry.copy(favorite = !entry.favorite)
+  if (entry.favorite) {
+    var ordinary = 0
+    updated.removeAll { !it.favorite && ++ordinary > HISTORY_LIMIT }
+  }
+  return updated
 }

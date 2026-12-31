@@ -60,6 +60,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,17 +82,17 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import dev.davidv.translator.AppSettings
 import dev.davidv.translator.DownloadId
 import dev.davidv.translator.DownloadRequest
-import dev.davidv.translator.Language
 import dev.davidv.translator.LaunchMode
 import dev.davidv.translator.MainSelection
 import dev.davidv.translator.R
 import dev.davidv.translator.ReadonlyPopupSize
 import dev.davidv.translator.SupportKind
-import dev.davidv.translator.encodeVoiceOverride
-import dev.davidv.translator.parseVoiceOverride
+import dev.davidv.translator.playbackSpeedFor
+import dev.davidv.translator.selectedVoiceName
+import dev.davidv.translator.withPlaybackSpeed
+import dev.davidv.translator.withVoice
 import dev.davidv.translator.spokenLanguage
 import dev.davidv.translator.ui.DocumentTranslationUiState
 import dev.davidv.translator.ui.MainInput
@@ -117,36 +119,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
-import kotlin.math.roundToInt
-
-private fun defaultVoiceNameForLanguage(packs: List<uniffi.translator_core.InstalledTtsPack>): String? =
-  packs.firstOrNull()?.voices?.firstOrNull()?.name
-
-private fun packsContainVoice(
-  packs: List<uniffi.translator_core.InstalledTtsPack>,
-  voiceName: String,
-): Boolean = packs.any { pack -> pack.voices.any { it.name == voiceName } }
 
 private data class PendingDocumentSave(
   val path: String,
   val mimeType: String,
 )
-
-private fun quantizePlaybackSpeed(speed: Float): Float = ((speed.coerceIn(0.5f, 2.0f) * 10.0f).roundToInt() / 10.0f)
-
-private fun ttsPlaybackSpeedFor(
-  settings: AppSettings,
-  language: Language,
-  voiceName: String?,
-): Float =
-  voiceName
-    ?.let { settings.ttsPlaybackSpeedOverrides[ttsPlaybackSpeedOverrideKey(language, it)] }
-    ?: settings.ttsPlaybackSpeed
-
-private fun ttsPlaybackSpeedOverrideKey(
-  language: Language,
-  voiceName: String,
-): String = "${language.code}:$voiceName"
 
 fun shareImageUri(
   uri: Uri,
@@ -407,11 +384,9 @@ fun TranslatorApp(
     )
   }
   val input by translation.input.collectAsState()
-  val inputTransliterated by translation.inputTransliterated.collectAsState()
   val output by translation.output.collectAsState()
   val conversationSide by translation.activeInputSide.collectAsState()
   val upperDraft by translation.upperText.collectAsState()
-  val lowerDraft by translation.lowerText.collectAsState()
   var showHistory by rememberSaveable { mutableStateOf(false) }
   val changeHistory: (Boolean) -> Unit = { show ->
     if (show) {
@@ -421,7 +396,7 @@ fun TranslatorApp(
     }
     showHistory = show
   }
-  LaunchedEffect(input) {
+  LaunchedEffect(input is MainInput.Text) {
     if (input !is MainInput.Text) showHistory = false
   }
   val selection by translation.selection.collectAsState()
@@ -438,9 +413,21 @@ fun TranslatorApp(
   val languageMetadata by viewModel.languageMetadataManager.metadata.collectAsState()
   val languageState by viewModel.languageStateManager.languageState.collectAsState()
   val downloadManager = (context.applicationContext as dev.davidv.translator.TranslatorApplication).downloadManager
-  val downloads by downloadManager.state.collectAsState()
+  val downloadState = downloadManager.state.collectAsState()
+  // Progress for unrelated language packs must not recompose the conversation.
+  val downloads by remember(downloadState, translation) {
+    derivedStateOf(structuralEqualityPolicy()) {
+      val detected = currentDetectedLanguage
+      val missing = textIssue?.missing
+      downloadState.value.filterKeys { id ->
+        id is DownloadId.Core && (id.language == detected || id.language == missing)
+      }
+    }
+  }
+  val adblockDownload by remember(downloadState) {
+    derivedStateOf(structuralEqualityPolicy()) { downloadState.value[DownloadId.Support(SupportKind.ADBLOCK)] }
+  }
   val isImageProcessing by translation.isImageProcessing.collectAsState()
-  val ttsVoicesByLanguage by viewModel.speech.ttsVoices.collectAsState()
   val speech by viewModel.speech.speech.collectAsState()
   val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
 
@@ -751,28 +738,16 @@ fun TranslatorApp(
                   val conversationEnabled = viewModel.hasConversationHome && currentLaunchMode == LaunchMode.Normal
                   val upperInput = conversationEnabled && conversationSide == ConversationSide.UPPER
                   val currentFrom = if (upperInput) mainSelection.target else mainSelection.source
-                  val textSource = mainSelection.source
-                  val currentTo = if (upperInput) textSource else mainSelection.target
+                  val currentTo = if (upperInput) mainSelection.source else mainSelection.target
                   val mainCatalog by viewModel.languageStateManager.catalog.collectAsState()
-                  val canSwap = remember(mainCatalog, textSource, mainSelection.target) {
-                    viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target)
-                  }
-                  val currentInputLanguage =
-                    if (upperInput) currentFrom else textSource
-                  val availableSourceTtsVoices = ttsVoicesByLanguage[currentInputLanguage.code].orEmpty()
-                  val selectedSourceTtsVoiceName =
-                    parseVoiceOverride(settings.ttsVoiceOverrides[currentInputLanguage.code])
-                      ?.voiceName
-                      ?.takeIf { voiceName -> packsContainVoice(availableSourceTtsVoices, voiceName) }
-                      ?: defaultVoiceNameForLanguage(availableSourceTtsVoices)
-                  val sourceTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentInputLanguage, selectedSourceTtsVoiceName)
-                  val availableTtsVoices = ttsVoicesByLanguage[currentTo.code].orEmpty()
-                  val selectedTtsVoiceName =
-                    parseVoiceOverride(settings.ttsVoiceOverrides[currentTo.code])
-                      ?.voiceName
-                      ?.takeIf { voiceName -> packsContainVoice(availableTtsVoices, voiceName) }
-                      ?: defaultVoiceNameForLanguage(availableTtsVoices)
-                  val targetTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentTo, selectedTtsVoiceName)
+                  val canSwap = mainCatalog.canSwapLanguages(mainSelection.source, mainSelection.target)
+                  val voices by viewModel.speech.ttsVoices.collectAsState()
+                  val sourcePacks = voices[currentFrom.code].orEmpty()
+                  val targetPacks = voices[currentTo.code].orEmpty()
+                  val sourceOverride = settings.ttsVoiceOverrides[currentFrom.code]
+                  val targetOverride = settings.ttsVoiceOverrides[currentTo.code]
+                  val sourceVoice = remember(sourcePacks, sourceOverride) { selectedVoiceName(sourcePacks, sourceOverride) }
+                  val targetVoice = remember(targetPacks, targetOverride) { selectedVoiceName(targetPacks, targetOverride) }
                   val image = input as? MainInput.Image
                   val dictationState by viewModel.dictation.state.collectAsState()
                   val dictationSide by viewModel.dictation.conversationSide.collectAsState()
@@ -780,10 +755,12 @@ fun TranslatorApp(
                     onSettings = { navController.navigate("settings") },
                     onLiveCamera = { navController.navigate("live_camera") },
                     input = if (upperInput) upperDraft else input.text,
-                    inputTransliteration = inputTransliterated,
+                    inputTransliteration = if (!showHistory && settings.showTransliterationOnInput && input is MainInput.Text) {
+                      translation.inputTransliterated.collectAsState().value
+                    } else null,
                     output = output,
                     from = currentFrom,
-                    inputLanguage = currentInputLanguage,
+                    inputLanguage = currentFrom,
                     to = currentTo,
                     targetTabs = mainSelection.targets.tabs,
                     detectedLanguage = currentDetectedLanguage,
@@ -798,9 +775,7 @@ fun TranslatorApp(
                     onMessage = viewModel::handleMessage,
                     onSteerPreview = translation::steerPreview,
                     canSwapLanguages = if (image != null && upperInput) {
-                      remember(mainCatalog, currentFrom, currentTo) {
-                        viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo)
-                      }
+                      mainCatalog.canSwapLanguages(currentFrom, currentTo)
                     } else canSwap,
                     onStopAudio = viewModel.speech::stop,
                     languageState = languageState,
@@ -809,76 +784,32 @@ fun TranslatorApp(
                     onDownload = downloadManager::enqueue,
                     onCancelDownload = downloadManager::cancel,
                     settings = settings,
-                    availableSourceTtsVoices = availableSourceTtsVoices,
-                    selectedSourceTtsVoiceName = selectedSourceTtsVoiceName,
-                    sourceTtsPlaybackSpeed = sourceTtsPlaybackSpeed,
-                    availableTtsVoices = availableTtsVoices,
-                    selectedTtsVoiceName = selectedTtsVoiceName,
-                    targetTtsPlaybackSpeed = targetTtsPlaybackSpeed,
+                    availableSourceTtsVoices = sourcePacks,
+                    selectedSourceTtsVoiceName = sourceVoice,
+                    sourceTtsPlaybackSpeed = settings.playbackSpeedFor(currentFrom.code, sourceVoice),
+                    availableTtsVoices = targetPacks,
+                    selectedTtsVoiceName = targetVoice,
+                    targetTtsPlaybackSpeed = settings.playbackSpeedFor(currentTo.code, targetVoice),
                     onInputSplitChange = { split ->
                       viewModel.settingsManager.update { it.copy(mainInputSplit = split) }
                     },
-                    onTtsPlaybackSpeedChange = { newSpeed ->
-                      val voiceName = selectedTtsVoiceName
-                      val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
-                      viewModel.settingsManager.update { current ->
-                        if (voiceName != null) {
-                          current.copy(
-                            ttsPlaybackSpeedOverrides =
-                              current.ttsPlaybackSpeedOverrides +
-                                (ttsPlaybackSpeedOverrideKey(currentTo, voiceName) to quantizedSpeed),
-                          )
-                        } else {
-                          current.copy(ttsPlaybackSpeed = quantizedSpeed)
-                        }
-                      }
+                    onTtsPlaybackSpeedChange = { speed ->
+                      viewModel.settingsManager.update { it.withPlaybackSpeed(currentTo.code, targetVoice, speed) }
                     },
-                    onSourceTtsPlaybackSpeedChange = { newSpeed ->
-                      val voiceName = selectedSourceTtsVoiceName
-                      val quantizedSpeed = quantizePlaybackSpeed(newSpeed)
-                      viewModel.settingsManager.update { current ->
-                        if (voiceName != null) {
-                          current.copy(
-                            ttsPlaybackSpeedOverrides =
-                              current.ttsPlaybackSpeedOverrides +
-                                (ttsPlaybackSpeedOverrideKey(currentInputLanguage, voiceName) to quantizedSpeed),
-                          )
-                        } else {
-                          current.copy(ttsPlaybackSpeed = quantizedSpeed)
-                        }
-                      }
+                    onSourceTtsPlaybackSpeedChange = { speed ->
+                      viewModel.settingsManager.update { it.withPlaybackSpeed(currentFrom.code, sourceVoice, speed) }
                     },
                     onSourceTtsVoiceSelected = { packId, voiceName ->
-                      viewModel.settingsManager.update { current ->
-                        current.copy(
-                          ttsVoiceOverrides =
-                            current.ttsVoiceOverrides +
-                              (currentInputLanguage.code to encodeVoiceOverride(packId, voiceName)),
-                        )
-                      }
+                      viewModel.settingsManager.update { it.withVoice(currentFrom.code, packId, voiceName) }
                     },
                     onTtsVoiceSelected = { packId, voiceName ->
-                      viewModel.settingsManager.update { current ->
-                        current.copy(
-                          ttsVoiceOverrides =
-                            current.ttsVoiceOverrides +
-                              (currentTo.code to encodeVoiceOverride(packId, voiceName)),
-                        )
-                      }
+                      viewModel.settingsManager.update { it.withVoice(currentTo.code, packId, voiceName) }
                     },
                     onSpeakInput = { text, language -> viewModel.speak(text, language, SpeechTarget.INPUT) },
                     onSpeakOutput = { text, language -> viewModel.speak(text, language, SpeechTarget.OUTPUT) },
                     voiceInput =
                       VoiceInput(
-                        spoken =
-                          spokenLanguage(
-                            source = currentInputLanguage,
-                            isAutoSource = false,
-                            canListenTo =
-                              languageState.sourceLanguages().filter {
-                                languageState.availabilityFor(it)?.asrFiles == true
-                              },
-                          ),
+                        spoken = spokenLanguage(currentFrom, isAutoSource = false, canListenTo = languageState.speechSources),
                         state =
                           if (conversationEnabled && dictationSide != conversationSide) {
                             DictationState.Idle
@@ -898,7 +829,7 @@ fun TranslatorApp(
                           viewModel = viewModel,
                           selection = mainSelection,
                           side = conversationSide,
-                          lowerText = lowerDraft,
+                          lowerText = input.text,
                           showingHistory = showHistory,
                           canReverse = canSwap,
                           onHistoryChange = changeHistory,
@@ -938,7 +869,7 @@ fun TranslatorApp(
                 sourceLanguages = languageState.sourceLanguages(),
                 targetLanguages = languageState.targetLanguages(),
                 catalog = catalog,
-                adblockDownload = downloads[DownloadId.Support(SupportKind.ADBLOCK)],
+                adblockDownload = adblockDownload,
                 onDownloadAdblockSupport = { downloadManager.enqueue(DownloadRequest.Support(SupportKind.ADBLOCK)) },
                 onCancelAdblockDownload = { downloadManager.cancel(DownloadId.Support(SupportKind.ADBLOCK)) },
                 adblockInstalled = remember(catalog, adblockReady) {
@@ -971,9 +902,7 @@ fun TranslatorApp(
                 LiveCameraScreen(
                   from = currentFrom,
                   to = currentTo,
-                  canSwap = remember(liveCatalog, currentFrom, currentTo) {
-                    viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo)
-                  },
+                  canSwap = liveCatalog.canSwapLanguages(currentFrom, currentTo),
                   languageState = languageState,
                   languageMetadata = languageMetadata,
                   onMessage = { viewModel.handleMessage(it.forInputSide(conversationSide)) },

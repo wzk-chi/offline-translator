@@ -44,20 +44,17 @@ private fun Language.cldrTag(): String =
     else -> code
   }
 
-fun Language.localizedName(locale: Locale = Locale.getDefault()): String {
-  val tag = cldrTag()
-  val raw = Locale.forLanguageTag(tag).getDisplayName(locale)
-  // forLanguageTag echoes the subtag back verbatim when CLDR has no entry for it
-  val name = if (raw.isBlank() || raw.equals(tag, ignoreCase = true)) displayName else raw
-  // CLDR lowercases language names in many locales (e.g. fr "persan"); title-case for list display
-  return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
-}
+fun Language.localizedName(locale: Locale = Locale.getDefault()): String = displayNameIn(locale)
 
-// Name of the language in the language itself (e.g. "English", "简体中文").
-fun Language.nativeName(): String {
+// Name of the language in the language itself.
+fun Language.nativeName(): String = displayNameIn(null)
+
+private fun Language.displayNameIn(displayLocale: Locale?): String {
   val tag = cldrTag()
-  val locale = Locale.forLanguageTag(tag)
-  val raw = locale.getDisplayName(locale)
+  val language = Locale.forLanguageTag(tag)
+  val locale = displayLocale ?: language
+  val raw = language.getDisplayName(locale)
+  // CLDR echoes an unknown subtag and lowercases names in some locales.
   val name = if (raw.isBlank() || raw.equals(tag, ignoreCase = true)) displayName else raw
   return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }

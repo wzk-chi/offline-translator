@@ -35,7 +35,7 @@ class LanguageDetector(
     availableLanguages: List<Language>,
   ): Language? =
     withContext(Dispatchers.IO) {
-      Log.d(tag, "detectLanguageRobust: ${hint ?: "null"} | $text")
+      Log.d(tag, "detectLanguageRobust: ${hint ?: "null"} | length=${text.length}")
       languageForCode(
         nativeLanguageRuntime.detectLanguageRobustCode(
           text,

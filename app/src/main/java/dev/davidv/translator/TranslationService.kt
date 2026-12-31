@@ -19,6 +19,8 @@ package dev.davidv.translator
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -37,7 +39,7 @@ class TranslationService(
 
   private suspend fun <T> onEngine(translate: suspend () -> T): T = engineTurn.withLock { withContext(Dispatchers.IO) { translate() } }
 
-  // / Requires the translation pairs to be available
+  // Requires the translation pair to be installed.
   suspend fun preloadModel(
     from: Language,
     to: Language,
@@ -87,29 +89,7 @@ class TranslationService(
     to: Language,
     text: String,
   ): TranslationResult =
-    onEngine {
-      val catalog = catalogRepository.catalog.value
-      val withAlternatives =
-        try {
-          catalog.translateTextWithAlternatives(from, to, text)
-        } catch (e: CatalogException.MissingAsset) {
-          return@onEngine TranslationResult.Error("Language pair ${from.code} -> ${to.code} not installed")
-        } catch (e: CatalogException.Other) {
-          Log.e("TranslationService", "Translation failed", e)
-          return@onEngine TranslationResult.Error("Translation failed: ${e.message}")
-        }
-      val result = withAlternatives.translatedText
-
-      val transliterated =
-        if (to.code != "zh" && to.code != "zh_hant" && settingsManager.settings.value.enableOutputTransliteration) {
-          transliterate(result, to)
-        } else {
-          null
-        }
-      TranslationResult.Success(
-        TranslatedText(result, transliterated, source = text, alternatives = withAlternatives.alternatives),
-      )
-    }
+    translateWithAlternatives(from, to, text, "Translation") { it.translateTextWithAlternatives(from, to, text) }
 
   /**
    * Re-translate [source] forcing [forcedPrefix] as the start of the output
@@ -122,18 +102,28 @@ class TranslationService(
     source: String,
     forcedPrefix: String,
   ): TranslationResult =
+    translateWithAlternatives(from, to, source, "Steer") { it.steer(from, to, source, forcedPrefix) }
+
+  private suspend fun translateWithAlternatives(
+    from: Language,
+    to: Language,
+    source: String,
+    operation: String,
+    translate: (LanguageCatalog) -> TranslationWithAlternatives,
+  ): TranslationResult =
     onEngine {
-      val catalog = catalogRepository.catalog.value
-      val steered =
+      val translation =
         try {
-          catalog.steer(from, to, source, forcedPrefix)
+          translate(catalogRepository.catalog.value)
         } catch (e: CatalogException.MissingAsset) {
           return@onEngine TranslationResult.Error("Language pair ${from.code} -> ${to.code} not installed")
         } catch (e: CatalogException.Other) {
-          Log.e("TranslationService", "Steer failed", e)
-          return@onEngine TranslationResult.Error("Steer failed: ${e.message}")
+          Log.e("TranslationService", "$operation failed", e)
+          return@onEngine TranslationResult.Error("$operation failed: ${e.message}")
         }
-      val result = steered.translatedText
+      // A superseded native call can finish after cancellation. Skip its post-processing.
+      currentCoroutineContext().ensureActive()
+      val result = translation.translatedText
       val transliterated =
         if (to.code != "zh" && to.code != "zh_hant" && settingsManager.settings.value.enableOutputTransliteration) {
           transliterate(result, to)
@@ -141,7 +131,7 @@ class TranslationService(
           null
         }
       TranslationResult.Success(
-        TranslatedText(result, transliterated, source = source, alternatives = steered.alternatives),
+        TranslatedText(result, transliterated, source = source, alternatives = translation.alternatives),
       )
     }
 
@@ -186,7 +176,7 @@ class TranslationService(
     from: Language,
   ): String? {
     val settings = settingsManager.settings.value
-    val mucabPath = filePathManager.getMucabFile().takeIf { it.exists() }?.absolutePath
+    val mucabPath = if (from.code == "ja") filePathManager.getMucabFile().takeIf { it.exists() }?.absolutePath else null
     return try {
       transliterateBinding.transliterate(
         text = text,

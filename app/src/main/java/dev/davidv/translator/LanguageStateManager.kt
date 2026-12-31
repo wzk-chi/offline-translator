@@ -44,12 +44,14 @@ data class LanguageAvailabilityState(
   val hasLanguages: Boolean = false,
   val availableLanguages: List<LanguageAvailabilityEntry> = emptyList(),
 ) {
-  fun availabilityFor(language: Language?): LangAvailability? =
-    language?.let { target ->
-      availableLanguages.firstOrNull { it.language.code == target.code }?.availability
-    }
+  private val byCode = availableLanguages.associateBy { it.language.code }
+  private val all = availableLanguages.map { it.language }
 
-  fun allLanguages(): List<Language> = availableLanguages.map { it.language }
+  fun languageByCode(code: String): Language? = byCode[code]?.language
+
+  fun availabilityFor(language: Language?): LangAvailability? = language?.let { byCode[it.code]?.availability }
+
+  fun allLanguages(): List<Language> = all
 
   // Every installed pair pivots through English, so X is a source exactly when its X→en model is
   // in and a target exactly when its en→X model is. Some catalog languages ship only X→en, so
@@ -65,25 +67,21 @@ data class LanguageAvailabilityState(
   private fun isTarget(entry: LanguageAvailabilityEntry): Boolean =
     if (entry.language.isEnglish) englishIsTarget else entry.availability.hasFromEnglish
 
-  fun canBeSource(language: Language): Boolean = availableLanguages.any { it.language.code == language.code && isSource(it) }
+  private val sources = availableLanguages.filter(::isSource).map { it.language }
+  val speechSources = sources.filter { availabilityFor(it)?.asrFiles == true }
+  private val ocrSources = sources.filter { availabilityFor(it)?.ocrFiles == true }
+  private val targets = availableLanguages.filter(::isTarget).map { it.language }
 
-  fun canBeTarget(language: Language): Boolean = availableLanguages.any { it.language.code == language.code && isTarget(it) }
+  fun canBeSource(language: Language): Boolean = byCode[language.code]?.let(::isSource) == true
 
-  fun sourceLanguages(requireOcr: Boolean = false): List<Language> =
-    availableLanguages
-      .filter { isSource(it) && (!requireOcr || it.availability.ocrFiles) }
-      .map { it.language }
+  fun canBeTarget(language: Language): Boolean = byCode[language.code]?.let(::isTarget) == true
 
-  fun targetLanguages(): List<Language> = availableLanguages.filter(::isTarget).map { it.language }
+  fun sourceLanguages(requireOcr: Boolean = false): List<Language> = if (requireOcr) ocrSources else sources
+
+  fun targetLanguages(): List<Language> = targets
 
   companion object {
-    fun of(catalog: LanguageCatalog): LanguageAvailabilityState {
-      val availableLanguages = catalog.languageRows
-      return LanguageAvailabilityState(
-        hasLanguages = availableLanguages.any { !it.language.isEnglish && it.availability.translatorFiles },
-        availableLanguages = availableLanguages,
-      )
-    }
+    fun of(catalog: LanguageCatalog): LanguageAvailabilityState = catalog.availability
   }
 }
 
@@ -157,7 +155,7 @@ class LanguageStateManager(
   fun canSwapLanguages(
     from: Language,
     to: Language,
-  ): Boolean = from != to && catalog.value.canTranslate(to, from)
+  ): Boolean = catalog.value.canSwapLanguages(from, to)
 
   fun canTranslate(
     from: Language,

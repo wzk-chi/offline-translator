@@ -408,12 +408,13 @@ private fun CameraSurface(
   val cameraSurfaceExecutor =
     remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
 
-  val workerScope = androidx.compose.runtime.rememberCoroutineScope()
   val liveOcrEngine =
     // Keyed on the session handle rather than the catalog: every install-state change publishes
     // a new catalog over the same session, and rebuilding would swap the native pipeline out
     // from under the GL thread mid-frame.
-    remember(catalog.planarHandle()) { LivePlanarOcrEngine(catalog.planarHandle(), workerScope) }
+    remember(catalog.planarHandle()) {
+      LivePlanarOcrEngine(catalog.planarHandle(), showDebugStatus = DEBUG_SHOW_TRACKER_STATUS)
+    }
   var previewSizePx by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
 
   DisposableEffect(Unit) {
@@ -841,8 +842,12 @@ private fun TopLanguagePills(
   onMessage: (TranslatorMessage) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val fromLanguages = languageState.sourceLanguages().filter { it != from && it != to }
-  val toLanguages = languageState.targetLanguages().filter { it != from && it != to }
+  val fromLanguages = remember(languageState, from, to) {
+    languageState.sourceLanguages().filter { it != from && it != to }
+  }
+  val toLanguages = remember(languageState, from, to) {
+    languageState.targetLanguages().filter { it != from && it != to }
+  }
   val pillShape = RoundedCornerShape(50)
   val pillBackground = Color.Black.copy(alpha = 0.5f)
 

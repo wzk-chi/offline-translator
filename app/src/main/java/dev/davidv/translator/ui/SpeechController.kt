@@ -29,6 +29,7 @@ import dev.davidv.translator.SpeechSynthesisResult
 import dev.davidv.translator.TranslationCoordinator
 import dev.davidv.translator.localizedName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,10 +37,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface SpeechTarget {
   data object INPUT : SpeechTarget
@@ -85,16 +88,16 @@ class SpeechController(
 ) {
   @OptIn(ExperimentalCoroutinesApi::class)
   val ttsVoices: StateFlow<Map<String, List<uniffi.translator_core.InstalledTtsPack>>> =
-    combine(selection, catalog) { current, _ -> current }
-      .mapLatest { current ->
-        when (current) {
-          MainSelection.NoLanguages -> emptyMap()
-          is MainSelection.Ready ->
-            listOf(current.source, current.target)
-              .distinct()
-              .associate { it.code to translationCoordinator.installedTtsVoices(it) }
+    combine(selection, catalog) { current, snapshot ->
+      val pair = current as? MainSelection.Ready
+      snapshot to listOfNotNull(pair?.source, pair?.target).distinct()
+    }.distinctUntilChanged()
+      .mapLatest { (snapshot, languages) ->
+        withContext(Dispatchers.IO) {
+          languages.filter { snapshot.availabilityFor(it)?.ttsFiles == true }
+            .associate { it.code to snapshot.installedTtsVoices(it.code) }
         }
-      }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+      }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
   private val _speech = MutableStateFlow<SpeechState>(SpeechState.Idle)
   val speech: StateFlow<SpeechState> = _speech.asStateFlow()

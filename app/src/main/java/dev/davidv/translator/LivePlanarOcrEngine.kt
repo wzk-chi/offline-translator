@@ -18,7 +18,6 @@
 package dev.davidv.translator
 
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +27,7 @@ import uniffi.bindings.PlanarTrackerState
 
 private const val TAG_PLANAR = "LivePlanarOcrEngine"
 
-/** Debug status snapshot for the on-screen tracker pill. */
+/** Frame state for autofocus and optional debug telemetry. */
 data class TrackerStatus(
   val state: PlanarTrackerState,
   val anchorId: Long,
@@ -66,7 +65,7 @@ data class TrackerStatus(
  *     directly into pipeline mutators (no per-frame state). */
 class LivePlanarOcrEngine(
   catalogHandle: CatalogHandle,
-  @Suppress("UNUSED_PARAMETER") workerScope: CoroutineScope,
+  private val showDebugStatus: Boolean,
 ) {
   private val tracker = uniffi.bindings.LivePlanarTracker(catalogHandle)
 
@@ -117,9 +116,7 @@ class LivePlanarOcrEngine(
       .onFailure { Log.w(TAG_PLANAR, "tracker.reset failed", it) }
   }
 
-  /** Receives the packed per-frame result from the GL thread. Updates
-   *  the tracker status flow + pulls the latest acquire telemetry for
-   *  the debug pill. */
+  /** Autofocus only needs the packed frame. Query native telemetry only for the debug pill. */
   fun onFrameResult(packed: Long) {
     val result = LivePipelineJni.FrameResult.unpack(packed) ?: return
     val baseStatus =
@@ -130,8 +127,7 @@ class LivePlanarOcrEngine(
         inliers = result.inliers,
         scale = result.scale,
       )
-    val telemetry =
-      runCatching { tracker.lastAcquireTelemetry() }.getOrNull()
+    val telemetry = if (showDebugStatus) runCatching { tracker.lastAcquireTelemetry() }.getOrNull() else null
     _trackerStatus.value =
       if (telemetry != null) {
         baseStatus.copy(
