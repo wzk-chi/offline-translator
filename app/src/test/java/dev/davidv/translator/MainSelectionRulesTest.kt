@@ -222,25 +222,50 @@ class MainSelectionRulesTest {
   }
 
   @Test
-  fun `a stored source that can't translate out becomes auto`() {
+  fun `an unavailable source falls back to an installed source`() {
     val settings = AppSettings(defaultTargetLanguageCode = "es", defaultSource = StoredSource.Fixed("en"))
     val usable = usableDefaults(settings, availability(setOf(be to en)))
     assertEquals("en", usable.defaultTargetLanguageCode)
-    assertEquals(StoredSource.Auto, usable.defaultSource)
+    assertEquals(StoredSource.Fixed("be"), usable.defaultSource)
   }
 
   @Test
-  fun `an unset source stays auto rather than picking the first installed language`() {
+  fun `legacy auto resolves to a fixed installed language`() {
     val usable = usableDefaults(AppSettings(), availability(both(de, es)))
     assertEquals("en", usable.defaultTargetLanguageCode)
-    assertEquals(StoredSource.Auto, usable.defaultSource)
+    assertEquals(StoredSource.Fixed("de"), usable.defaultSource)
   }
 
   @Test
-  fun `a source equal to the target becomes auto`() {
+  fun `a source equal to the target switches to a distinct language`() {
     val settings = AppSettings(defaultTargetLanguageCode = "en", defaultSource = StoredSource.Fixed("en"))
     val usable = usableDefaults(settings, availability(both(es)))
-    assertEquals(StoredSource.Auto, usable.defaultSource)
+    assertEquals(StoredSource.Fixed("es"), usable.defaultSource)
+  }
+
+  @Test
+  fun defaultTargetReplacesConflictingSourceAndKeepsOtherTabs() {
+    val settings = AppSettings(defaultTargetLanguageCode = "es", defaultSource = StoredSource.Fixed("en"))
+    val next = rules(both(es, fr), settings).withDefaultTarget(ready(es, en, fr), es)
+    assertEquals(ready(en, es, fr), next)
+  }
+
+  @Test
+  fun defaultTargetKeepsCurrentSourceWhenItCanTranslate() {
+    assertEquals(ready(es, fr), rules(both(es, fr)).withDefaultTarget(ready(es, en), fr))
+  }
+
+  @Test
+  fun defaultsFollowTheOnlyInstalledDirection() {
+    val settings = AppSettings(defaultTargetLanguageCode = "en", defaultSource = StoredSource.Fixed("es"))
+    val usable = usableDefaults(settings, availability(setOf(en to es)))
+    assertEquals("es", usable.defaultTargetLanguageCode)
+    assertEquals(StoredSource.Fixed("en"), usable.defaultSource)
+  }
+
+  @Test
+  fun portraitLockDefaultsToEnabled() {
+    assertEquals(true, AppSettings().lockPortrait)
   }
 
   @Test

@@ -74,6 +74,7 @@ class SettingsManager(
       prefs.getBoolean("experimental_screen_translate", defaults.experimentalScreenTranslate)
     val enableOutputTransliteration = prefs.getBoolean("enable_output_transliteration", defaults.enableOutputTransliteration)
     val useExternalStorage = prefs.getBoolean("use_external_storage", defaults.useExternalStorage)
+    val lockPortrait = prefs.getBoolean("lock_portrait", defaults.lockPortrait)
     val fontFactor = prefs.getFloat("font_factor", defaults.fontFactor)
     val showTransliterationOnInput = prefs.getBoolean("show_transliteration_on_input", defaults.showTransliterationOnInput)
     val onlyShowOutputOnReadonlyModal =
@@ -173,6 +174,7 @@ class SettingsManager(
       experimentalScreenTranslate = experimentalScreenTranslate,
       enableOutputTransliteration = enableOutputTransliteration,
       useExternalStorage = useExternalStorage,
+      lockPortrait = lockPortrait,
       fontFactor = fontFactor,
       showTransliterationOnInput = showTransliterationOnInput,
       onlyShowOutputOnReadonlyModal = onlyShowOutputOnReadonlyModal,
@@ -245,6 +247,9 @@ class SettingsManager(
       }
       if (newSettings.useExternalStorage != currentSettings.useExternalStorage) {
         putBoolean("use_external_storage", newSettings.useExternalStorage)
+      }
+      if (newSettings.lockPortrait != currentSettings.lockPortrait) {
+        putBoolean("lock_portrait", newSettings.lockPortrait)
       }
       if (newSettings.fontFactor != currentSettings.fontFactor) {
         putFloat("font_factor", newSettings.fontFactor)

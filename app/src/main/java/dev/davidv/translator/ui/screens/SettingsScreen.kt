@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -248,7 +250,6 @@ private fun LanguageDropdown(
   selectedName: String?,
   availableLanguages: List<Language>,
   onLanguageSelected: (Language) -> Unit,
-  onAutoSelected: (() -> Unit)? = null,
 ) {
   var expanded by remember { mutableStateOf(false) }
   val languagesByDisplayName =
@@ -282,15 +283,6 @@ private fun LanguageDropdown(
       expanded = expanded,
       onDismissRequest = { expanded = false },
     ) {
-      if (onAutoSelected != null) {
-        DropdownMenuItem(
-          text = { Text(stringResource(R.string.langsel_auto)) },
-          onClick = {
-            onAutoSelected()
-            expanded = false
-          },
-        )
-      }
       languagesByDisplayName.forEach { language ->
         DropdownMenuItem(
           text = { Text(language.localizedName()) },
@@ -512,16 +504,11 @@ fun SettingsScreen(
 
           LanguageDropdown(
             label = stringResource(R.string.settings_default_from),
-            selectedName =
-              when (val source = settings.defaultSource) {
-                StoredSource.Auto -> stringResource(R.string.langsel_auto)
-                is StoredSource.Fixed -> catalog.languageByCode(source.code)?.localizedName()
-              },
-            availableLanguages = sourceLanguages,
+            selectedName = settings.defaultSource.fixedCode?.let { catalog.languageByCode(it)?.localizedName() },
+            availableLanguages = sourceLanguages.filter { it.code != settings.defaultTargetLanguageCode },
             onLanguageSelected = { language ->
               onSettingsChange { it.copy(defaultSource = StoredSource.Fixed(language.code)) }
             },
-            onAutoSelected = { onSettingsChange { it.copy(defaultSource = StoredSource.Auto) } }.takeUnless { settings.disableCLD },
           )
 
           LanguageDropdown(
@@ -532,6 +519,22 @@ fun SettingsScreen(
               onDefaultTargetLanguageSelected(language)
             },
           )
+
+          Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+              value = settings.lockPortrait,
+              role = Role.Switch,
+              onValueChange = { checked -> onSettingsChange { it.copy(lockPortrait = checked) } },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.settings_lock_portrait),
+              style = MaterialTheme.typography.bodyMedium,
+              modifier = Modifier.weight(1f),
+            )
+            Switch(checked = settings.lockPortrait, onCheckedChange = null)
+          }
 
           Text(
             text = stringResource(R.string.settings_font_size),

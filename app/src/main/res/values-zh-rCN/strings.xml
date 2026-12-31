@@ -25,6 +25,7 @@
     <string name="settings_languages">语言</string>
     <string name="settings_language_packs">语言包</string>
     <string name="settings_general">通用</string>
+    <string name="settings_lock_portrait">固定竖屏</string>
     <string name="settings_font_size">字体大小</string>
     <string name="settings_font_sample">这是一段示例文字</string>
     <string name="settings_tap_notification">快速翻译通知</string>
@@ -56,7 +57,7 @@
     <string name="settings_advanced">高级</string>
     <string name="settings_catalog_url">目录 URL</string>
     <string name="settings_external_storage">使用外部存储</string>
-    <string name="settings_disable_autodetect">关闭自动语言检测</string>
+    <string name="settings_disable_autodetect">关闭源语言建议</string>
     <string name="settings_translit_output">为译文显示音译</string>
     <string name="settings_translit_input">为原文显示音译</string>
     <string name="settings_translit_japanese_spaces">为日语音译添加空格</string>
@@ -68,8 +69,8 @@
     <string name="settings_about">关于</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_no_languages_available">没有可用的语言</string>
-    <string name="settings_default_from">默认\'源\'语言</string>
-    <string name="settings_default_to">默认\'目标\'语言</string>
+    <string name="settings_default_from">默认源语言</string>
+    <string name="settings_default_to">默认目标语言</string>
     <string name="settings_adblock_support">广告拦截</string>
     <string name="settings_about_get_help">获取帮助 / 反馈问题</string>
     <string name="settings_logs_copied">应用日志已复制到剪贴板</string>
@@ -104,7 +105,7 @@
     <string name="camera_permission_rationale">实时翻译需要相机权限。</string>
     <string name="camera_need_ocr_models">你需要下载此语言的文字识别模型</string>
     <string name="browser_page_language_missing">此页面为%1$s，但尚未安装该语言</string>
-    <string name="browser_no_source_language">没有可用的源语言。请先在主界面安装一种，或在设置中设定默认源语言。</string>
+    <string name="browser_no_source_language">请先在主界面安装翻译语言包，再翻译网页。</string>
     <string name="browser_reader_unavailable">此页面不支持阅读模式</string>
     <string name="browser_translate_image">翻译图片</string>
     <string name="screen_translating_notification">正在翻译屏幕</string>
@@ -344,4 +345,13 @@
     <string name="direction_no_source">当前无法从%1$s翻译，请更换源语言。</string>
     <string name="direction_no_target">当前无法译成%1$s，请更换目标语言。</string>
     <string name="voice_replace_unsaved">语音输入将替换尚未保存的原文。</string>
+    <string name="dictation_empty">没有听清，请点麦克风重试</string>
+    <string name="dictation_unsupported">暂不支持%1$s离线听写</string>
+    <string name="dictation_language_not_installed">请在语言管理中下载%1$s的语音输入模型。</string>
+    <string name="dictation_needs_microphone">请允许使用麦克风以进行离线听写</string>
+    <string name="dictation_microphone_unavailable">麦克风不可用</string>
+    <string name="dictation_failed">离线听写失败</string>
+    <string name="dictation_listening">正在听写…</string>
+    <string name="feature_asr">语音输入</string>
+    <string name="a11y_voice_input_stop">停止听写</string>
 </resources>

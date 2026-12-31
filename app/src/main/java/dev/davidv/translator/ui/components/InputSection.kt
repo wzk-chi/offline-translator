@@ -77,8 +77,6 @@ fun InputSection(
   sourceActions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
-  isAutoSource: Boolean,
-  detectedInstalled: Language?,
   detectedSection: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
   header: (@Composable () -> Unit)? = null,
@@ -104,12 +102,7 @@ fun InputSection(
     }
 
   TranslationCard(
-    label =
-      if (isAutoSource && detectedInstalled == null) {
-        stringResource(R.string.langsel_auto)
-      } else {
-        from.localizedName()
-      },
+    label = from.localizedName(),
     labelContent = header,
     modifier = modifier,
     tools = {
@@ -176,12 +169,10 @@ fun InputSection(
         InputSourceMenu(
           input = input,
           from = from,
-          onMessage = onMessage,
           voiceInput = voiceInput,
           actions = sourceActions,
           onCameraClick = onCameraClick,
           screenTranslateEnabled = screenTranslateEnabled,
-          isAutoSource = isAutoSource,
         )
       }
       extraTools?.invoke(this)
@@ -192,12 +183,10 @@ fun InputSection(
           InputSourceRow(
             input = input,
             from = from,
-            onMessage = onMessage,
             voiceInput = voiceInput,
             actions = sourceActions,
             onCameraClick = onCameraClick,
             screenTranslateEnabled = screenTranslateEnabled,
-            isAutoSource = isAutoSource,
           )
         }
       } else {

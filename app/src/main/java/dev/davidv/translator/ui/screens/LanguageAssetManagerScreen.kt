@@ -18,13 +18,8 @@
 package dev.davidv.translator.ui.screens
 
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,11 +38,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,16 +64,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -89,6 +86,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.os.ConfigurationCompat
 import dev.davidv.translator.DictionaryInfo
 import dev.davidv.translator.DownloadId
 import dev.davidv.translator.DownloadManager
@@ -108,14 +106,18 @@ import dev.davidv.translator.inFlightProgress
 import dev.davidv.translator.languageNameComparator
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.parseVoiceOverride
+import dev.davidv.translator.prioritize
 import dev.davidv.translator.ui.components.SamplePlaybackState
 import dev.davidv.translator.ui.components.SamplePlayer
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private const val ROW_EXPAND_ANIMATION_MS = 140
 private const val PPOCR_ENGINE = "ppocr"
 
 private fun languageTtsDownloads(
@@ -125,14 +127,13 @@ private fun languageTtsDownloads(
 
 // A language's voice row stands for all of its queued packs: show the one transferring, else
 // one waiting, else a failure to retry.
-private fun languageTtsStatus(
-  downloads: Map<DownloadId, DownloadStatus>,
-  language: Language,
-): DownloadStatus? {
-  val statuses = languageTtsDownloads(downloads, language).values
-  return statuses.firstOrNull { it is DownloadStatus.Running }
-    ?: statuses.firstOrNull { it == DownloadStatus.Queued }
-    ?: statuses.firstOrNull()
+private fun ttsStatuses(downloads: Map<DownloadId, DownloadStatus>): Map<Language, DownloadStatus> {
+  val result = mutableMapOf<Language, DownloadStatus>()
+  for ((id, status) in downloads) {
+    if (id !is DownloadId.Tts) continue
+    result[id.language] = result[id.language].prioritize(status) ?: status
+  }
+  return result
 }
 
 private sealed class FavoriteEvent {
@@ -195,8 +196,8 @@ private fun VoicePickerDialog(
   onDownloadVoice: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  val regions = catalog.ttsVoicePickerRegions(language.code)
-  val installedRegions = catalog.installedTtsVoicePickerRegions(language.code)
+  val regions = remember(catalog, language.code) { catalog.ttsVoicePickerRegions(language.code) }
+  val installedRegions = remember(catalog, language.code) { catalog.installedTtsVoicePickerRegions(language.code) }
   val installedPackIds =
     remember(installedRegions) {
       installedRegions.flatMap { region -> region.voices.map { it.packId } }.toSet()
@@ -208,38 +209,32 @@ private fun VoicePickerDialog(
         region.voices.map { pack -> VoiceWithRegion(pack, region.displayName.takeIf { showRegions }) }
       }
     }
-  val downloaded = voicesWithRegion.filter { it.pack.packId in installedPackIds }
-  val available = voicesWithRegion.filterNot { it.pack.packId in installedPackIds }
+  val (downloaded, available) = remember(voicesWithRegion, installedPackIds) {
+    voicesWithRegion.partition { it.pack.packId in installedPackIds }
+  }
 
   val settings by settingsManager.settings.collectAsState()
   val override = parseVoiceOverride(settings.ttsVoiceOverrides[language.code])
-  val installedVoiceNames = downloaded.map { it.pack.voiceName }
+  val installedVoiceNames = remember(downloaded) { downloaded.map { it.pack.voiceName } }
   val effectiveDefaultVoiceName =
     override?.voiceName?.takeIf { it in installedVoiceNames }
       ?: installedVoiceNames.minOrNull()
 
-  val initialDefaultVoiceName =
-    remember(language.code) {
-      val initialOverride =
-        parseVoiceOverride(settingsManager.settings.value.ttsVoiceOverrides[language.code])
-      val initialNames =
-        catalog
-          .installedTtsVoicePickerRegions(language.code)
-          .flatMap { region -> region.voices.map { it.voiceName } }
-      initialOverride?.voiceName?.takeIf { it in initialNames } ?: initialNames.minOrNull()
-    }
-
-  val orderedDownloaded =
+  // Preserve the order while a user changes the default or downloads another voice.
+  val initialDefaultVoiceName = remember(language.code) { effectiveDefaultVoiceName }
+  val orderedDownloaded = remember(downloaded, initialDefaultVoiceName) {
     downloaded.sortedWith(
       compareByDescending<VoiceWithRegion> { it.pack.voiceName == initialDefaultVoiceName }
         .thenBy { it.regionName ?: "" }
         .thenBy { it.pack.displayName },
     )
-  val orderedAvailable =
+  }
+  val orderedAvailable = remember(available) {
     available.sortedWith(
       compareBy<VoiceWithRegion> { it.regionName ?: "" }
         .thenBy { it.pack.displayName },
     )
+  }
 
   val playerScope = rememberCoroutineScope()
   val samplePlayer =
@@ -302,17 +297,14 @@ private fun VoicePickerDialog(
           }
         }
         Spacer(modifier = Modifier.size(16.dp))
-        Column(
-          modifier =
-            Modifier
-              .heightIn(max = 520.dp)
-              .verticalScroll(rememberScrollState()),
+        LazyColumn(
+          modifier = Modifier.heightIn(max = 520.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           val dimAvailable = orderedDownloaded.isNotEmpty()
           if (orderedDownloaded.isNotEmpty()) {
-            VoiceSectionHeader(stringResource(R.string.voice_section_downloaded))
-            orderedDownloaded.forEach { entry ->
+            item { VoiceSectionHeader(stringResource(R.string.voice_section_downloaded)) }
+            items(orderedDownloaded) { entry ->
               VoiceRow(
                 voice = entry,
                 isInstalled = true,
@@ -342,15 +334,17 @@ private fun VoicePickerDialog(
             }
           }
           if (orderedAvailable.isNotEmpty()) {
-            if (orderedDownloaded.isNotEmpty()) {
-              HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(vertical = 4.dp),
-              )
+            item {
+              if (orderedDownloaded.isNotEmpty()) {
+                HorizontalDivider(
+                  thickness = 1.dp,
+                  color = MaterialTheme.colorScheme.outlineVariant,
+                  modifier = Modifier.padding(vertical = 4.dp),
+                )
+              }
+              VoiceSectionHeader(stringResource(R.string.voice_section_available))
             }
-            VoiceSectionHeader(stringResource(R.string.voice_section_available))
-            orderedAvailable.forEach { entry ->
+            items(orderedAvailable) { entry ->
               val downloadStatus =
                 when (val status = downloads[DownloadId.Tts(language, entry.pack.packId)]) {
                   is DownloadStatus.Running -> VoiceRowStatus.Active(status.fraction)
@@ -620,6 +614,8 @@ private data class LanguageFeatureRow(
 @Immutable
 private data class LanguageAssetRow(
   val language: Language,
+  val name: String,
+  val hasPpocr: Boolean,
   val availability: LangAvailability,
   val dictionaryInfo: DictionaryInfo?,
   val translationVisible: Boolean,
@@ -634,19 +630,117 @@ private data class LanguageAssetRow(
   val dictionaryInstalled: Boolean get() = dictionaryVisible && availability.dictionaryFiles
   val ttsInstalled: Boolean get() = ttsVisible && availability.ttsFiles
   val asrInstalled: Boolean get() = asrVisible && availability.asrFiles
-  val visibleFeatureCount: Int get() = listOf(translationVisible, dictionaryVisible, ttsVisible, asrVisible).count { it }
-  val installedFeatures: Set<Feature> get() =
+  val searchText = listOf(name, language.displayName, language.shortDisplayName, language.code).joinToString(" ").lowercase()
+  val sizeLabel = formatSize(translationSizeBytes + (dictionaryInfo?.size ?: 0L) + ttsSizeBytes + asrSizeBytes)
+  private val visibleFeatureCount = listOf(translationVisible, dictionaryVisible, ttsVisible, asrVisible).count { it }
+  val installedFeatures: Set<Feature> =
     setOfNotNull(
       Feature.CORE.takeIf { translationInstalled },
       Feature.TTS.takeIf { ttsInstalled },
       Feature.ASR.takeIf { asrInstalled },
       Feature.DICTIONARY.takeIf { dictionaryInstalled },
     )
-  val installedFeatureCount: Int get() = installedFeatures.size
+  private val installedFeatureCount = installedFeatures.size
   val fullyInstalled: Boolean get() = visibleFeatureCount > 0 && installedFeatureCount == visibleFeatureCount
-  val fullyMissing: Boolean get() = installedFeatureCount == 0
   val partiallyInstalled: Boolean get() = installedFeatureCount in 1 until visibleFeatureCount
 }
+
+private data class AssetIndex(
+  val catalog: LanguageCatalog,
+  val rows: List<LanguageAssetRow>,
+  val repairBytes: Long,
+)
+
+private suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale): AssetIndex =
+  withContext(Dispatchers.Default) {
+    val rows =
+      catalog.languageRows
+        .mapNotNull { entry ->
+          ensureActive()
+          val language = entry.language
+          val availability = entry.availability
+          val dictInfo = catalog.dictionaryInfoFor(language)
+          val translationVisible = !language.isEnglish
+          val dictionaryVisible = dictInfo != null
+          val ttsVisible = catalog.hasTtsVoices(language.code)
+          val asrVisible = catalog.hasSpeechModel(language.code)
+          if (!translationVisible && !dictionaryVisible && !ttsVisible && !asrVisible) {
+            null
+          } else {
+            LanguageAssetRow(
+              language = language,
+              name = language.localizedName(locale),
+              hasPpocr = PPOCR_ENGINE in catalog.installedOcrEngines(language.code),
+              availability = availability,
+              dictionaryInfo = dictInfo,
+              translationVisible = translationVisible,
+              dictionaryVisible = dictionaryVisible,
+              ttsVisible = ttsVisible,
+              asrVisible = asrVisible,
+              translationSizeBytes = if (translationVisible) catalog.sizeBytesForFeature(language.code, Feature.CORE) else 0L,
+              ttsSizeBytes = if (ttsVisible) catalog.sizeBytesForFeature(language.code, Feature.TTS) else 0L,
+              asrSizeBytes = if (asrVisible) catalog.sizeBytesForFeature(language.code, Feature.ASR) else 0L,
+            )
+          }
+        }.sortedWith(compareBy(languageNameComparator(locale)) { it.name })
+    val repair = catalog.planRepair()
+    AssetIndex(catalog, rows, if (repair.tasks.isEmpty()) 0L else repair.totalSize.toLong())
+  }
+
+private data class AssetUpgrades(
+  val ocr: PaddleUpgrade = PaddleUpgrade.EMPTY,
+  val translation: TranslationUpgrade = TranslationUpgrade.EMPTY,
+  val tts: TtsUpgrade = TtsUpgrade.EMPTY,
+)
+
+private fun planUpgrades(catalog: LanguageCatalog, rows: List<LanguageAssetRow>): AssetUpgrades {
+  val ppocrModelUpgrade =
+    run {
+      val languages =
+        rows
+          .filter { it.hasPpocr }
+          .map { it.language }
+      val plan = catalog.planOcrEngineUpgrades(languages.map { it.code }, PPOCR_ENGINE)
+      if (plan.tasks.isEmpty()) {
+        PaddleUpgrade.EMPTY
+      } else {
+        PaddleUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
+      }
+    }
+
+  val translationUpgrade =
+    run {
+      val codes = catalog.translationUpgradeLanguageCodes().toSet()
+      val languages = rows.map { it.language }.filter { it.code in codes }
+      val plan = catalog.planTranslationUpgrades(languages.map { it.code })
+      if (plan.tasks.isEmpty()) {
+        TranslationUpgrade.EMPTY
+      } else {
+        TranslationUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
+      }
+    }
+
+  val ttsUpgrade =
+    run {
+      val codes = catalog.ttsUpgradeLanguageCodes().toSet()
+      val languages = rows.map { it.language }.filter { it.code in codes }
+      val plan = catalog.planTtsUpgrades(languages.map { it.code })
+      if (plan.tasks.isEmpty()) {
+        TtsUpgrade.EMPTY
+      } else {
+        TtsUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
+      }
+    }
+
+  return AssetUpgrades(ppocrModelUpgrade, translationUpgrade, ttsUpgrade)
+}
+
+private data class RowDownloads(
+  val translation: DownloadStatus?,
+  val dictionary: DownloadStatus?,
+  val tts: DownloadStatus?,
+  val asr: DownloadStatus?,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -661,9 +755,18 @@ fun LanguageAssetManagerScreen(
   val dimens = AppLayout.dimens
   val catalog by languageStateManager.catalog.collectAsState()
   val languageMetadata by languageMetadataManager.metadata.collectAsState()
-  val downloads by downloadManager.state.collectAsState()
-  val expandedLanguages = remember { mutableStateMapOf<String, Boolean>() }
-  var filterQuery by remember { mutableStateOf("") }
+  val downloadState = downloadManager.state.collectAsState()
+  val voiceStatuses = remember(downloadState) { derivedStateOf { ttsStatuses(downloadState.value) } }
+  val activeTasks by remember(downloadState) {
+    derivedStateOf {
+      downloadState.value.filter { (id, status) ->
+        (id == DownloadId.Catalog || id == DownloadId.Repair || id is DownloadId.OcrUpgrade ||
+          id == DownloadId.TranslationUpgrade || id == DownloadId.TtsUpgrade) && status.inFlightProgress != null
+      }.keys
+    }
+  }
+  var expandedLanguages by rememberSaveable { mutableStateOf(emptyList<String>()) }
+  var filterQuery by rememberSaveable { mutableStateOf("") }
   var pendingSharedDelete by remember { mutableStateOf<PendingSharedDelete?>(null) }
   var pendingTtsVoicePicker by remember { mutableStateOf<PendingTtsVoicePicker?>(null) }
 
@@ -675,110 +778,26 @@ fun LanguageAssetManagerScreen(
     languageStateManager.refreshLanguageAvailability()
   }
 
+  // Keep the previous list on screen during refresh. A cancelled producer cannot publish stale rows.
+  val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+  val assetIndex by produceState<AssetIndex?>(null, catalog, locale) {
+    value = buildAssetIndex(catalog, locale)
+  }
+  val allRows = assetIndex?.rows.orEmpty()
   val normalizedFilter = filterQuery.trim().lowercase()
-  val rows =
-    remember(catalog, normalizedFilter) {
-      catalog.languageRows
-        .sortedWith(compareBy(languageNameComparator()) { it.language.localizedName() })
-        .mapNotNull { entry ->
-          val language = entry.language
-          val availability = entry.availability
-          val dictInfo = catalog.dictionaryInfoFor(language)
-          val translationVisible = !language.isEnglish
-          val dictionaryVisible = dictInfo != null
-          val ttsVisible = catalog.hasTtsVoices(language.code)
-          val asrVisible = catalog.hasSpeechModel(language.code)
-          if (!translationVisible && !dictionaryVisible && !ttsVisible && !asrVisible) {
-            null
-          } else {
-            LanguageAssetRow(
-              language = language,
-              availability = availability,
-              dictionaryInfo = dictInfo,
-              translationVisible = translationVisible,
-              dictionaryVisible = dictionaryVisible,
-              ttsVisible = ttsVisible,
-              asrVisible = asrVisible,
-              translationSizeBytes = catalog.sizeBytesForFeature(language.code, Feature.CORE),
-              ttsSizeBytes = catalog.sizeBytesForFeature(language.code, Feature.TTS),
-              asrSizeBytes = catalog.sizeBytesForFeature(language.code, Feature.ASR),
-            )
-          }
-        }.filter { row ->
-          if (normalizedFilter.isBlank()) {
-            true
-          } else {
-            val language = row.language
-            val haystack =
-              listOf(language.localizedName(), language.displayName, language.shortDisplayName, language.code)
-                .joinToString(" ")
-                .lowercase()
-            normalizedFilter in haystack
-          }
-        }
-    }
-  // Packs with files on disk but missing required ones (partial download, or a
-  // catalog change that orphaned the installed variant): without a repair these
-  // read as not-installed and their feature silently stops working (issue #246).
-  val repairPlanSize =
-    remember(catalog) {
-      catalog.planRepair().takeIf { it.tasks.isNotEmpty() }?.totalSize?.toLong() ?: 0L
-    }
-
-  val ppocrModelUpgrade =
-    remember(catalog, rows) {
-      val languages =
-        rows
-          .filter { PPOCR_ENGINE in catalog.installedOcrEngines(it.language.code) }
-          .map { it.language }
-      val plan = catalog.planOcrEngineUpgrades(languages.map { it.code }, PPOCR_ENGINE)
-      if (plan.tasks.isEmpty()) {
-        PaddleUpgrade.EMPTY
-      } else {
-        PaddleUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
-      }
-    }
-
-  val translationUpgrade =
-    remember(catalog, rows) {
-      val codes = catalog.translationUpgradeLanguageCodes().toSet()
-      val languages = rows.map { it.language }.filter { it.code in codes }
-      val plan = catalog.planTranslationUpgrades(languages.map { it.code })
-      if (plan.tasks.isEmpty()) {
-        TranslationUpgrade.EMPTY
-      } else {
-        TranslationUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
-      }
-    }
-
-  val ttsUpgrade =
-    remember(catalog, rows) {
-      val codes = catalog.ttsUpgradeLanguageCodes().toSet()
-      val languages = rows.map { it.language }.filter { it.code in codes }
-      val plan = catalog.planTtsUpgrades(languages.map { it.code })
-      if (plan.tasks.isEmpty()) {
-        TtsUpgrade.EMPTY
-      } else {
-        TtsUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
-      }
-    }
-
-  val sharedDictionaryUsersByLanguageCode =
-    remember(rows) {
-      rows
-        .asSequence()
-        .filter { it.dictionaryInstalled }
-        .groupBy { it.language.dictionaryCode }
-        .mapValues { (_, installedRows) ->
-          installedRows
-            .map { it.language }
-            .sortedBy { it.displayName }
-        }.flatMap { (_, languages) ->
-          languages.map { language ->
-            language.code to languages.filter { it.code != language.code }
-          }
-        }.toMap()
-    }
+  val rows = remember(allRows, normalizedFilter) {
+    if (normalizedFilter.isEmpty()) allRows else allRows.filter { normalizedFilter in it.searchText }
+  }
+  val currentIndex = assetIndex?.catalog === catalog
+  val repairPlanSize = if (currentIndex) assetIndex?.repairBytes ?: 0L else 0L
+  // Upgrade actions apply only to the filtered languages.
+  val upgrades by produceState(AssetUpgrades(), catalog, rows, currentIndex) {
+    value = AssetUpgrades()
+    if (currentIndex && rows.isNotEmpty()) value = withContext(Dispatchers.Default) { planUpgrades(catalog, rows) }
+  }
+  val ppocrModelUpgrade = upgrades.ocr
+  val translationUpgrade = upgrades.translation
+  val ttsUpgrade = upgrades.tts
 
   // Sharing a model with a language nobody set up is not worth a warning.
   fun asrSharedWith(language: Language): List<Language> =
@@ -803,7 +822,12 @@ fun LanguageAssetManagerScreen(
     features: Set<Feature>,
   ) {
     val dictionarySharedWith =
-      if (Feature.DICTIONARY in features) sharedDictionaryUsersByLanguageCode[language.code].orEmpty() else emptyList()
+      if (Feature.DICTIONARY in features) {
+        allRows.filter { it.dictionaryInstalled && it.language.dictionaryCode == language.dictionaryCode && it.language.code != language.code }
+          .map { it.language }.sortedBy { it.displayName }
+      } else {
+        emptyList()
+      }
     val asrSharedWith = if (Feature.ASR in features) asrSharedWith(language) else emptyList()
     if (dictionarySharedWith.isEmpty() && asrSharedWith.isEmpty()) {
       deleteFeatures(language, features)
@@ -813,7 +837,7 @@ fun LanguageAssetManagerScreen(
   }
 
   PullToRefreshBox(
-    isRefreshing = downloads[DownloadId.Catalog].inFlightProgress != null,
+    isRefreshing = DownloadId.Catalog in activeTasks,
     onRefresh = { downloadManager.enqueue(DownloadRequest.Catalog) },
     modifier =
       Modifier
@@ -834,7 +858,7 @@ fun LanguageAssetManagerScreen(
       if (repairPlanSize > 0L) {
         RepairCard(
           totalBytes = repairPlanSize,
-          isDownloading = downloads[DownloadId.Repair].inFlightProgress != null,
+          isDownloading = DownloadId.Repair in activeTasks,
           onRepair = { downloadManager.enqueue(DownloadRequest.Repair) },
         )
       }
@@ -843,7 +867,7 @@ fun LanguageAssetManagerScreen(
         UpgradeCard(
           text = stringResource(R.string.langmgr_ocr_upgrade_available),
           totalBytes = ppocrModelUpgrade.totalBytes,
-          isDownloading = downloads[DownloadId.OcrUpgrade(PPOCR_ENGINE)].inFlightProgress != null,
+          isDownloading = DownloadId.OcrUpgrade(PPOCR_ENGINE) in activeTasks,
           onDownload = {
             downloadManager.enqueue(DownloadRequest.OcrUpgrade(ppocrModelUpgrade.languages, PPOCR_ENGINE))
           },
@@ -858,7 +882,7 @@ fun LanguageAssetManagerScreen(
               translationUpgrade.languages.joinToString(", ") { it.displayName },
             ),
           totalBytes = translationUpgrade.totalBytes,
-          isDownloading = downloads[DownloadId.TranslationUpgrade].inFlightProgress != null,
+          isDownloading = DownloadId.TranslationUpgrade in activeTasks,
           onDownload = {
             downloadManager.enqueue(DownloadRequest.TranslationUpgrade(translationUpgrade.languages))
           },
@@ -873,32 +897,49 @@ fun LanguageAssetManagerScreen(
               ttsUpgrade.languages.joinToString(", ") { it.displayName },
             ),
           totalBytes = ttsUpgrade.totalBytes,
-          isDownloading = downloads[DownloadId.TtsUpgrade].inFlightProgress != null,
+          isDownloading = DownloadId.TtsUpgrade in activeTasks,
           onDownload = {
             downloadManager.enqueue(DownloadRequest.TtsUpgrade(ttsUpgrade.languages))
           },
         )
       }
 
+      if (assetIndex == null) {
+        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator()
+        }
+      }
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
       ) {
         if (listHeader != null) {
-          item(key = "list-header") { listHeader() }
+          item(key = "list-header", contentType = "header") { listHeader() }
         }
         itemsIndexed(rows, key = { _, row -> row.language.code }) { index, row ->
-          val expanded = expandedLanguages[row.language.code] == true
+          val expanded by remember(row.language.code) {
+            derivedStateOf { row.language.code in expandedLanguages }
+          }
+          val status by remember(downloadState, row.language) {
+            val core = DownloadId.Core(row.language)
+            val dictionary = DownloadId.Dictionary(row.language)
+            val asr = DownloadId.Asr(row.language)
+            derivedStateOf {
+              val downloads = downloadState.value
+              RowDownloads(downloads[core], downloads[dictionary], voiceStatuses.value[row.language], downloads[asr])
+            }
+          }
           LanguageAssetCard(
             row = row,
             zebra = index % 2 == 1,
             expanded = expanded,
             isFavorite = languageMetadata[row.language]?.favorite ?: false,
-            translationDownloadStatus = downloads[DownloadId.Core(row.language)],
-            dictionaryDownloadStatus = downloads[DownloadId.Dictionary(row.language)],
-            ttsDownloadStatus = languageTtsStatus(downloads, row.language),
-            asrDownloadStatus = downloads[DownloadId.Asr(row.language)],
+            translationDownloadStatus = status.translation,
+            dictionaryDownloadStatus = status.dictionary,
+            ttsDownloadStatus = status.tts,
+            asrDownloadStatus = status.asr,
             onToggleExpanded = {
-              expandedLanguages[row.language.code] = !expanded
+              val code = row.language.code
+              expandedLanguages = if (expanded) expandedLanguages - code else expandedLanguages + code
             },
             onFavorite = { event ->
               when (event) {
@@ -931,7 +972,7 @@ fun LanguageAssetManagerScreen(
               pendingTtsVoicePicker = PendingTtsVoicePicker(row.language)
             },
             onCancelTts = {
-              languageTtsDownloads(downloads, row.language).keys.forEach(downloadManager::cancel)
+              languageTtsDownloads(downloadState.value, row.language).keys.forEach(downloadManager::cancel)
             },
             onDownloadAsr = {
               downloadManager.enqueue(DownloadRequest.Asr(row.language))
@@ -948,11 +989,10 @@ fun LanguageAssetManagerScreen(
                 downloadManager.enqueue(DownloadRequest.Dictionary(row.language))
               }
               if (row.ttsVisible && !row.ttsInstalled) {
-                val packId =
-                  checkNotNull(catalog.defaultTtsPackIdForLanguage(row.language.code)) {
-                    "${row.language.code} shows TTS but has no default voice pack"
-                  }
-                downloadManager.enqueue(DownloadRequest.Tts(row.language, packId))
+                // A catalog refresh can remove the default pack while the old row is visible.
+                catalog.defaultTtsPackIdForLanguage(row.language.code)?.let { packId ->
+                  downloadManager.enqueue(DownloadRequest.Tts(row.language, packId))
+                }
               }
               if (row.asrVisible && !row.asrInstalled) {
                 downloadManager.enqueue(DownloadRequest.Asr(row.language))
@@ -962,7 +1002,7 @@ fun LanguageAssetManagerScreen(
             onCancelAll = {
               downloadManager.cancel(DownloadId.Core(row.language))
               downloadManager.cancel(DownloadId.Dictionary(row.language))
-              languageTtsDownloads(downloads, row.language).keys.forEach(downloadManager::cancel)
+              languageTtsDownloads(downloadState.value, row.language).keys.forEach(downloadManager::cancel)
               downloadManager.cancel(DownloadId.Asr(row.language))
             },
           )
@@ -1027,13 +1067,16 @@ fun LanguageAssetManagerScreen(
   }
 
   pendingTtsVoicePicker?.let { pendingPicker ->
+    val voiceDownloads by remember(downloadState, pendingPicker.language) {
+      derivedStateOf { languageTtsDownloads(downloadState.value, pendingPicker.language) }
+    }
     VoicePickerDialog(
       context = context,
       language = pendingPicker.language,
       catalog = catalog,
       languageStateManager = languageStateManager,
       settingsManager = settingsManager,
-      downloads = downloads,
+      downloads = voiceDownloads,
       onDownloadVoice = { packId -> downloadManager.enqueue(DownloadRequest.Tts(pendingPicker.language, packId)) },
       onDismiss = { pendingTtsVoicePicker = null },
     )
@@ -1120,24 +1163,14 @@ private fun LanguageAssetCard(
   onDeleteAll: () -> Unit,
   onCancelAll: () -> Unit,
 ) {
-  val totalVisibleSize =
-    (if (row.translationVisible) row.translationSizeBytes else 0L) +
-      (if (row.dictionaryVisible) row.dictionaryInfo?.size ?: 0L else 0L) +
-      (if (row.ttsVisible) row.ttsSizeBytes else 0L) +
-      (if (row.asrVisible) row.asrSizeBytes else 0L)
-  val collapsedDownloadStatus =
-    when {
-      row.fullyMissing -> translationDownloadStatus ?: dictionaryDownloadStatus ?: ttsDownloadStatus ?: asrDownloadStatus
-      row.fullyInstalled -> null
-      else -> null
-    }
+  val preferred = translationDownloadStatus
+    .prioritize(dictionaryDownloadStatus)
+    .prioritize(ttsDownloadStatus)
+    .prioritize(asrDownloadStatus)
+  val inFlight = preferred.inFlightProgress != null
+  val showIndicators = expanded || (row.partiallyInstalled && !inFlight)
   val dimens = AppLayout.dimens
-  val clusterToStarSpacing =
-    if (expanded || row.partiallyInstalled) {
-      8.dp
-    } else {
-      2.dp
-    }
+  val clusterToStarSpacing = if (showIndicators) 8.dp else 2.dp
   val expandLabel = if (expanded) stringResource(R.string.a11y_collapse) else stringResource(R.string.a11y_expand)
 
   Column(
@@ -1157,7 +1190,7 @@ private fun LanguageAssetCard(
       modifier =
         Modifier
           .fillMaxWidth()
-          .clickable(onClickLabel = expandLabel) { onToggleExpanded() }
+          .clickable(onClickLabel = expandLabel, onClick = onToggleExpanded)
           .padding(vertical = 1.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1165,16 +1198,11 @@ private fun LanguageAssetCard(
       // only indents the name to keep it off the edge.
       when (AppLayout.density) {
         LayoutDensity.Regular ->
-          IconButton(
-            onClick = onToggleExpanded,
-            modifier = Modifier.size(28.dp),
-          ) {
-            Icon(
-              painter = painterResource(id = if (expanded) R.drawable.expandless else R.drawable.expandmore),
-              contentDescription = expandLabel,
-              modifier = Modifier.size(18.dp),
-            )
-          }
+          Icon(
+            painter = painterResource(id = if (expanded) R.drawable.expandless else R.drawable.expandmore),
+            contentDescription = null,
+            modifier = Modifier.size(28.dp).padding(5.dp),
+          )
 
         LayoutDensity.Compact -> Spacer(modifier = Modifier.width(dimens.assetRowIndent))
       }
@@ -1184,12 +1212,12 @@ private fun LanguageAssetCard(
         verticalArrangement = Arrangement.spacedBy(0.dp),
       ) {
         Text(
-          text = row.language.localizedName(),
+          text = row.name,
           style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.SemiBold,
         )
         Text(
-          text = formatSize(totalVisibleSize),
+          text = row.sizeLabel,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1200,13 +1228,13 @@ private fun LanguageAssetCard(
         horizontalArrangement = Arrangement.End,
       ) {
         when {
-          expanded || row.partiallyInstalled -> {
+          showIndicators -> {
             FeaturePresenceIndicators(row)
           }
 
           else -> {
             AggregateActionButton(
-              downloadStatus = collapsedDownloadStatus,
+              downloadStatus = if (row.fullyInstalled && !inFlight) null else preferred,
               isInstalled = row.fullyInstalled,
               onDownload = onDownloadAll,
               onDelete = onDeleteAll,
@@ -1225,11 +1253,7 @@ private fun LanguageAssetCard(
       }
     }
 
-    AnimatedVisibility(
-      visible = expanded,
-      enter = expandVertically(animationSpec = tween(ROW_EXPAND_ANIMATION_MS)) + fadeIn(animationSpec = tween(ROW_EXPAND_ANIMATION_MS)),
-      exit = shrinkVertically(animationSpec = tween(ROW_EXPAND_ANIMATION_MS)) + fadeOut(animationSpec = tween(ROW_EXPAND_ANIMATION_MS / 2)),
-    ) {
+    if (expanded) {
       Column(
         modifier =
           Modifier

@@ -45,6 +45,7 @@ import com.yalantis.ucrop.UCropActivity
 import com.yalantis.ucrop.callback.OverlayViewChangeListener
 import com.yalantis.ucrop.view.OverlayView
 import com.yalantis.ucrop.view.UCropView
+import dev.davidv.translator.bindPortraitLock
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.pow
@@ -56,6 +57,7 @@ class AppCropActivity : UCropActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    bindPortraitLock()
 
     WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
 

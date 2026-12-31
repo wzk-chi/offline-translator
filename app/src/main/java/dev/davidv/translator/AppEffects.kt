@@ -20,10 +20,14 @@ package dev.davidv.translator
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -47,6 +51,21 @@ private data class TtsVoiceData(
   val overrides: Map<String, String>,
 )
 
+internal fun ComponentActivity.bindPortraitLock() {
+  val settings = (application as TranslatorApplication).settingsManager.settings
+  fun applyLock(locked: Boolean) {
+    val orientation = if (locked) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    if (requestedOrientation != orientation) requestedOrientation = orientation
+  }
+
+  applyLock(settings.value.lockPortrait)
+  lifecycleScope.launch {
+    repeatOnLifecycle(Lifecycle.State.STARTED) {
+      settings.map { it.lockPortrait }.distinctUntilChanged().collect { applyLock(it) }
+    }
+  }
+}
+
 fun launchAppEffects(
   scope: CoroutineScope,
   context: Context,
@@ -55,11 +74,7 @@ fun launchAppEffects(
 ) {
   val settings = settingsManager.settings
 
-  // A default naming a deleted language, or one installed only in the other direction (a
-  // language shipping just its X→en model can't be a target), would keep seeding every surface
-  // with a pair that can't translate. Both defaults are always filled once any language is
-  // installed: an empty "Default from" reads as broken. The source fills with Auto rather than an
-  // arbitrary installed language, which made the main screen open on whichever sorted first (#389).
+  // Resolve legacy Auto preferences once a usable language pair is installed.
   scope.launch {
     catalogRepository.catalog
       .map(LanguageAvailabilityState::of)
@@ -178,10 +193,9 @@ internal fun usableDefaults(
       ?: "en".takeIf { it in targets }
       ?: checkNotNull(targets.firstOrNull()) { "installed languages offer no target" }
   // English pivots every pair, so any source other than the target reaches it.
-  val source =
-    when (val chosen = settings.defaultSource) {
-      StoredSource.Auto -> chosen
-      is StoredSource.Fixed -> chosen.takeIf { it.code in sources && it.code != target } ?: StoredSource.Auto
-    }
+  val sourceCode =
+    settings.defaultSource.fixedCode?.takeIf { it in sources && it != target }
+      ?: sources.first { it != target }
+  val source = StoredSource.Fixed(sourceCode)
   return settings.copy(defaultTargetLanguageCode = target, defaultSource = source)
 }

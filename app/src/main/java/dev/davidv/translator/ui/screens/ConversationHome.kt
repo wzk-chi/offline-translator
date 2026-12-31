@@ -1,5 +1,11 @@
 package dev.davidv.translator.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,7 +61,9 @@ import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TranslatorViewModel
 import dev.davidv.translator.ui.components.AppCard
 import dev.davidv.translator.ui.components.StyledTextField
-import dev.davidv.translator.ui.components.rememberSpeechRecognition
+import dev.davidv.translator.ui.DictationState
+import dev.davidv.translator.ui.components.KeepScreenOn
+import dev.davidv.translator.ui.components.StopListeningWhenGone
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import kotlinx.coroutines.delay
@@ -128,14 +136,47 @@ internal class ConversationVoice(
 
 @Composable
 internal fun rememberConversationVoice(viewModel: TranslatorViewModel): ConversationVoice {
-  val activeSide by viewModel.pendingSpeechSide.collectAsState()
+  val context = LocalContext.current
+  val controller = viewModel.dictation
+  val activeSide by controller.conversationSide.collectAsState()
+  val state by controller.state.collectAsState()
   var replaceSide by rememberSaveable { mutableStateOf<ConversationSide?>(null) }
-  val recognize = rememberSpeechRecognition(viewModel::finishConversationSpeech)
-  val start: (ConversationSide) -> Unit = start@{ side ->
-    val launch = recognize ?: return@start
-    val code = viewModel.beginConversationSpeech(side) ?: return@start
-    viewModel.speech.stop()
-    launch(code)
+  var permissionSide by rememberSaveable { mutableStateOf<ConversationSide?>(null) }
+  var missingLanguage by rememberSaveable { mutableStateOf<String?>(null) }
+  val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val side = permissionSide
+    permissionSide = null
+    if (granted) {
+      side?.let(viewModel::startConversationDictation)
+    } else {
+      Toast.makeText(context, R.string.dictation_needs_microphone, Toast.LENGTH_LONG).show()
+    }
+  }
+  StopListeningWhenGone(controller::finish)
+  if (activeSide != null) KeepScreenOn(true)
+  val start: (ConversationSide) -> Unit = { side ->
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+      viewModel.startConversationDictation(side)
+    } else {
+      permissionSide = side
+      permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+  missingLanguage?.let { name ->
+    AlertDialog(
+      onDismissRequest = { missingLanguage = null },
+      title = { Text(stringResource(R.string.feature_asr)) },
+      text = { Text(stringResource(R.string.dictation_language_not_installed, name)) },
+      confirmButton = {
+        TextButton(onClick = {
+          missingLanguage = null
+          viewModel.requestLanguageManager()
+        }) { Text(stringResource(R.string.settings_languages)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { missingLanguage = null }) { Text(stringResource(android.R.string.cancel)) }
+      },
+    )
   }
   replaceSide?.let { side ->
     AlertDialog(
@@ -153,8 +194,21 @@ internal fun rememberConversationVoice(viewModel: TranslatorViewModel): Conversa
       },
     )
   }
-  return ConversationVoice(recognize != null, activeSide) { side ->
-    if (viewModel.translation.hasUnsavedDraft(side)) replaceSide = side else start(side)
+  return ConversationVoice(state != DictationState.Finishing, activeSide) { side ->
+    val pair = viewModel.translation.selection.value as? MainSelection.Ready
+    if (activeSide == side) {
+      controller.finish()
+    } else if (pair != null && state == DictationState.Idle) {
+      val language = if (side == ConversationSide.UPPER) pair.target else pair.source
+      val manager = viewModel.languageStateManager
+      when {
+        manager.languageState.value.availabilityFor(language)?.asrFiles == true -> {
+          if (viewModel.translation.hasUnsavedDraft(side)) replaceSide = side else start(side)
+        }
+        manager.catalog.value.hasSpeechModel(language.code) -> missingLanguage = language.localizedName()
+        else -> Toast.makeText(context, context.getString(R.string.dictation_unsupported, language.localizedName()), Toast.LENGTH_LONG).show()
+      }
+    }
   }
 }
 
@@ -169,7 +223,7 @@ internal fun ConversationMicRow(
   sourceMenu: (@Composable () -> Unit)? = null,
 ) {
   val active = voice.activeSide == side
-  val available = enabled && voice.available && voice.activeSide == null
+  val available = voice.available && (active || (enabled && voice.activeSide == null))
   Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     Surface(
       shape = CircleShape,
@@ -183,7 +237,8 @@ internal fun ConversationMicRow(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Icon(
             painterResource(if (active) R.drawable.stop else R.drawable.mic),
-            contentDescription = stringResource(R.string.home_voice_in_language, language.localizedName()),
+            contentDescription = if (active) stringResource(R.string.a11y_voice_input_stop)
+              else stringResource(R.string.home_voice_in_language, language.localizedName()),
             tint = if (available || active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
           )

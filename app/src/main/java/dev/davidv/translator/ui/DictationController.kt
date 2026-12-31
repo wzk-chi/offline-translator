@@ -59,6 +59,7 @@ class DictationController(
   private val appContext: Context,
   private val catalog: StateFlow<LanguageCatalog>,
   private val uiEvents: UiEvents,
+  private val onConversationText: (ConversationSpeechRequest, String) -> Unit,
   private val onText: (String, Language) -> Unit,
 ) {
   private enum class End { Finish, Cancel }
@@ -68,7 +69,9 @@ class DictationController(
   private class Run(
     val typed: String,
     var language: Language?,
+    val conversation: ConversationSpeechRequest?,
   ) {
+    var transcript = emptyList<TranscribedWord>()
     var committed = emptyList<TranscribedWord>()
 
     @Volatile var end: End? = null
@@ -77,14 +80,18 @@ class DictationController(
   private val _state = MutableStateFlow(DictationState.Idle)
   val state: StateFlow<DictationState> = _state.asStateFlow()
 
+  private val _conversationSide = MutableStateFlow<ConversationSide?>(null)
+  val conversationSide = _conversationSide.asStateFlow()
+
   private var current: Run? = null
 
   fun start(
     spoken: SpokenLanguage,
     typed: String,
+    conversation: ConversationSpeechRequest? = null,
   ) {
     if (current != null) return
-    val run = Run(typed, (spoken as? SpokenLanguage.Known)?.language)
+    val run = Run(typed, (spoken as? SpokenLanguage.Known)?.language, conversation)
     val listener =
       object : TranscriptionListener {
         override fun onEvent(event: TranscriptionEvent) {
@@ -100,6 +107,7 @@ class DictationController(
         return
       }
     current = run
+    _conversationSide.value = conversation?.side
     _state.value = DictationState.Listening
     // Not the scope: its cancellation would skip the loop's cleanup and leak the microphone.
     Thread({ transcription.use { listen(run, it) } }, "dictation-mic").start()
@@ -112,10 +120,14 @@ class DictationController(
     _state.value = DictationState.Finishing
   }
 
+  internal fun cancelStaleConversation(version: Long) {
+    val request = current?.conversation ?: return
+    if (request.sessionVersion != version) cancel()
+  }
+
   fun cancel() {
     current?.end = End.Cancel
-    current = null
-    _state.value = DictationState.Idle
+    settle()
   }
 
   private fun handle(
@@ -127,18 +139,26 @@ class DictationController(
         Log.d(TAG, "Hearing ${event.languageCode}")
         run.language = catalog.value.languageByCode(event.languageCode)
         run.committed = emptyList()
+        run.transcript = emptyList()
       }
       is TranscriptionEvent.Committed -> {
         run.committed += event.words
         show(run, run.committed)
       }
       is TranscriptionEvent.Partial -> show(run, run.committed + event.words)
-      is TranscriptionEvent.Finished -> settle()
+      is TranscriptionEvent.Finished -> {
+        settle()
+        run.conversation?.let { request ->
+          val text = if (run.transcript.isEmpty()) "" else transcriptText(run.transcript)
+          if (text.isNotBlank()) onConversationText(request, text)
+          else toast(R.string.dictation_empty)
+        }
+      }
       is TranscriptionEvent.Failed -> {
         Log.e(TAG, "Dictation failed: ${event.error}")
         uiEvents.send(UiEvent.ShowToast(failureMessage(event.error)))
         if (event.error is TranscriptionError.NoModelForLanguage) withdrawGuess(run)
-        settle()
+        cancel()
       }
     }
   }
@@ -147,6 +167,11 @@ class DictationController(
     run: Run,
     words: List<TranscribedWord>,
   ) {
+    // Only the ordinary editor shows partial results. Format a conversation once on finish.
+    if (run.conversation != null) {
+      run.transcript = words
+      return
+    }
     if (words.isEmpty()) return
     val language = checkNotNull(run.language) { "words arrived before their language" }
     onText(appendSpoken(run.typed, transcriptText(words)), language)
@@ -154,12 +179,14 @@ class DictationController(
 
   // Words already shown were heard in a language that turned out not to be the spoken one.
   private fun withdrawGuess(run: Run) {
+    if (run.conversation != null) return
     val language = run.language ?: return
     onText(run.typed, language)
   }
 
   private fun settle() {
     current = null
+    _conversationSide.value = null
     _state.value = DictationState.Idle
   }
 
@@ -185,13 +212,27 @@ class DictationController(
     run: Run,
     transcription: SpeechTranscription,
   ) {
-    try {
-      if (!record(run, transcription)) {
-        toast(R.string.dictation_microphone_unavailable)
+    val recorded =
+      try {
+        record(run, transcription)
+      } catch (e: PushException) {
+        // The listener gets the reason as its last event.
+        Log.w(TAG, "Transcription ended before the recording", e)
+        true
+      } catch (e: RuntimeException) {
+        // AudioRecord can throw on open/start if microphone access changed.
+        Log.w(TAG, "Microphone stopped", e)
+        false
       }
-    } catch (e: PushException) {
-      // The listener gets the reason as its last event.
-      Log.w(TAG, "Transcription ended before the recording", e)
+    if (!recorded) {
+      scope.launch(Dispatchers.Main) {
+        if (current === run) {
+          cancel()
+          toast(R.string.dictation_microphone_unavailable)
+        }
+      }
+      transcription.cancel()
+      return
     }
     when (run.end) {
       End.Cancel -> transcription.cancel()

@@ -17,17 +17,12 @@
 
 package dev.davidv.translator.ui.components
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.speech.RecognizerIntent
 import android.view.ViewTreeObserver
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -168,44 +163,6 @@ private fun ClipboardManager.clipboardHasText(): Boolean {
   val description = primaryClipDescription ?: return false
   return description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
     description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
-}
-
-// Null when no speech recognizer is installed. Kept for the conversation home's
-// push-to-talk button, which uses the system recognizer rather than TinyASR.
-@Composable
-internal fun rememberSpeechRecognition(onResult: (String?) -> Unit): ((String) -> Unit)? {
-  val context = LocalContext.current
-  val isAvailable =
-    remember {
-      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null
-    }
-  if (!isAvailable) {
-    return null
-  }
-
-  val launcher =
-    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      val spoken =
-        if (result.resultCode == Activity.RESULT_OK) {
-          result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        } else {
-          null
-        }
-      onResult(spoken)
-    }
-
-  return { languageCode ->
-    val intent =
-      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
-      }
-    try {
-      launcher.launch(intent)
-    } catch (_: ActivityNotFoundException) {
-      onResult(null)
-    }
-  }
 }
 
 @Composable

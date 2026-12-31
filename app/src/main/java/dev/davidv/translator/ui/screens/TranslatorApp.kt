@@ -95,6 +95,7 @@ import dev.davidv.translator.spokenLanguage
 import dev.davidv.translator.ui.DocumentTranslationUiState
 import dev.davidv.translator.ui.MainInput
 import dev.davidv.translator.ui.ConversationSide
+import dev.davidv.translator.ui.DictationState
 import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TranslatorViewModel
 import dev.davidv.translator.ui.UiEvent
@@ -104,7 +105,6 @@ import dev.davidv.translator.ui.components.DocumentConfigureSheet
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.PopupWithAttachment
 import dev.davidv.translator.ui.components.VoiceInput
-import dev.davidv.translator.ui.inputLanguage
 import dev.davidv.translator.ui.theme.AppLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -413,7 +413,11 @@ fun TranslatorApp(
   val lowerDraft by translation.lowerText.collectAsState()
   var showHistory by rememberSaveable { mutableStateOf(false) }
   val changeHistory: (Boolean) -> Unit = { show ->
-    if (show) translation.enterHistory()
+    if (show) {
+      // History only exposes the lower microphone.
+      if (viewModel.dictation.conversationSide.value == ConversationSide.UPPER) viewModel.dictation.cancel()
+      translation.enterHistory()
+    }
     showHistory = show
   }
   LaunchedEffect(input) {
@@ -423,7 +427,6 @@ fun TranslatorApp(
   val detectedRegions by translation.detectedRegions.collectAsState()
   val ocrReadingOrder by translation.ocrReadingOrder.collectAsState()
   val currentDetectedLanguage by translation.currentDetectedLanguage.collectAsState()
-  val isAutoSource by translation.isAutoSource.collectAsState()
   val textIssue by translation.textIssue.collectAsState()
   val canUndoClear by translation.canUndoClear.collectAsState()
   val currentLaunchMode by viewModel.currentLaunchMode.collectAsState()
@@ -640,7 +643,7 @@ fun TranslatorApp(
           val popupInputHidden =
             currentLaunchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal && input !is MainInput.Image
           if (currentLaunchMode != LaunchMode.Normal && !popupInputHidden && currentRoute == "main" &&
-            popupSelection is MainSelection.Ready && !(isAutoSource && textIssue != null)
+            popupSelection is MainSelection.Ready
           ) {
             DetectedLanguageSection(
               detectedLanguage = currentDetectedLanguage,
@@ -648,7 +651,6 @@ fun TranslatorApp(
               languageState = languageState,
               onMessage = viewModel::handleMessage,
               downloads = downloads,
-              isAutoSource = isAutoSource,
               onEvent = { event ->
                 when (event) {
                   is LanguageEvent.Download -> downloadManager.enqueue(DownloadRequest.Core(event.language))
@@ -749,11 +751,9 @@ fun TranslatorApp(
                   val conversationEnabled = viewModel.hasConversationHome && currentLaunchMode == LaunchMode.Normal
                   val upperInput = conversationEnabled && conversationSide == ConversationSide.UPPER
                   val currentFrom = if (upperInput) mainSelection.target else mainSelection.source
-                  val textSource = inputLanguage(mainSelection, isAutoSource && input is MainInput.Text, currentDetectedLanguage)
+                  val textSource = mainSelection.source
                   val currentTo = if (upperInput) textSource else mainSelection.target
-                  val swapSource = if (isAutoSource) currentDetectedLanguage else mainSelection.source
-                  val canSwap = swapSource != null &&
-                    viewModel.languageStateManager.canSwapLanguages(swapSource, mainSelection.target)
+                  val canSwap = viewModel.languageStateManager.canSwapLanguages(textSource, mainSelection.target)
                   val currentInputLanguage =
                     if (upperInput) currentFrom else textSource
                   val availableSourceTtsVoices = ttsVoicesByLanguage[currentInputLanguage.code].orEmpty()
@@ -772,6 +772,7 @@ fun TranslatorApp(
                   val targetTtsPlaybackSpeed = ttsPlaybackSpeedFor(settings, currentTo, selectedTtsVoiceName)
                   val image = input as? MainInput.Image
                   val dictationState by viewModel.dictation.state.collectAsState()
+                  val dictationSide by viewModel.dictation.conversationSide.collectAsState()
                   MainScreen(
                     onSettings = { navController.navigate("settings") },
                     onLiveCamera = { navController.navigate("live_camera") },
@@ -865,19 +866,23 @@ fun TranslatorApp(
                         spoken =
                           spokenLanguage(
                             source = currentInputLanguage,
-                            isAutoSource = isAutoSource && !upperInput,
+                            isAutoSource = false,
                             canListenTo =
                               languageState.sourceLanguages().filter {
                                 languageState.availabilityFor(it)?.asrFiles == true
                               },
                           ),
-                        state = dictationState,
+                        state =
+                          if (conversationEnabled && dictationSide != conversationSide) {
+                            DictationState.Idle
+                          } else {
+                            dictationState
+                          },
                         onStart = viewModel::startDictation,
                         onFinish = viewModel.dictation::finish,
                       ),
                     launchMode = currentLaunchMode,
                     pendingSharedImage = viewModel.pendingSharedImage,
-                    isAutoSource = isAutoSource,
                     textIssue = textIssue,
                     canUndoClear = canUndoClear,
                     onRetryText = translation::retryText,
@@ -958,13 +963,10 @@ fun TranslatorApp(
                 LiveCameraScreen(
                   from = currentFrom,
                   to = currentTo,
-                  isAutoSource = isAutoSource,
-                  // Camera Auto has no confirmed source of its own.
-                  canSwap = !isAutoSource && viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
+                  canSwap = viewModel.languageStateManager.canSwapLanguages(currentFrom, currentTo),
                   languageState = languageState,
                   languageMetadata = languageMetadata,
                   onMessage = viewModel::handleMessage,
-                  showAutoOption = !settings.disableCLD,
                   liveOverlayDefaultEnabled = settings.liveCameraOverlayEnabled,
                   catalog = liveCatalog,
                   // Opened from the launcher shortcut the camera is the root, so leaving it exits the

@@ -17,6 +17,7 @@
 
 package dev.davidv.translator.browser
 
+import android.os.Bundle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -27,13 +28,14 @@ import dev.davidv.translator.LanguageMetadata
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
 import dev.davidv.translator.SettingsManager
+import dev.davidv.translator.StoredSource
 import dev.davidv.translator.TranslationCoordinator
 import dev.davidv.translator.TranslationService
 import dev.davidv.translator.TranslatorMessage
+import dev.davidv.translator.usableDefaults
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 // What the page bridge translates from. Auto detects each page's language once, so a page that
@@ -68,61 +70,49 @@ class BrowserViewModel(
   private val _to = MutableStateFlow<Language?>(null)
   val to: StateFlow<Language?> = _to.asStateFlow()
 
-  private val _isAutoSource = MutableStateFlow(initialSourceCode == null && !settingsManager.settings.value.disableCLD)
-  val isAutoSource: StateFlow<Boolean> = _isAutoSource.asStateFlow()
-
   private val _detected = MutableStateFlow<Language?>(null)
   val detected: StateFlow<Language?> = _detected.asStateFlow()
+
+  // Only survive activity recreation, never persist web history to disk.
+  internal var navigationState: Bundle? = null
 
   private val _url = MutableStateFlow(initialUrl)
   val url: StateFlow<String> = _url.asStateFlow()
 
   init {
     viewModelScope.launch {
-      combine(languageStateManager.catalog, languageStateManager.languageState) { catalog, state ->
-        catalog to state
-      }.collect { (catalog, state) ->
+      languageState.collect { state ->
+        if (!state.hasLanguages) {
+          _from.value = null
+          _to.value = null
+          return@collect
+        }
         val settings = settingsManager.settings.value
-        if (_to.value == null) {
-          val tgtCode = initialTargetCode ?: settings.defaultTargetLanguageCode
-          _to.value = catalog.languageByCode(tgtCode) ?: catalog.english
-        }
-        if (_from.value == null) {
-          val srcCode = initialSourceCode ?: settings.defaultSource.fixedCode
-          val byCode = srcCode?.let { catalog.languageByCode(it) }
-          _from.value = byCode ?: firstAvailableSourceLanguage(state, _to.value)
-        }
-        val fromLang = _from.value
-        val toLang = _to.value
-        if (fromLang != null && toLang != null && fromLang != toLang) {
-          translationService.preloadModel(fromLang, toLang)
-        }
+        val sourceCode = _from.value?.code ?: initialSourceCode
+        val preferred = settings.copy(
+          defaultSource = sourceCode?.let { StoredSource.Fixed(it) } ?: settings.defaultSource,
+          defaultTargetLanguageCode = _to.value?.code ?: initialTargetCode ?: settings.defaultTargetLanguageCode,
+        )
+        val pair = usableDefaults(preferred, state)
+        val source = state.sourceLanguages().first { it.code == pair.defaultSource.fixedCode }
+        val target = state.targetLanguages().first { it.code == pair.defaultTargetLanguageCode }
+        _from.value = source
+        _to.value = target
+        translationService.preloadModel(source, target)
       }
     }
   }
 
-  private fun firstAvailableSourceLanguage(
-    state: LanguageAvailabilityState,
-    target: Language?,
-  ): Language? =
-    state.allLanguages().firstOrNull { lang ->
-      lang != target &&
-        (lang.isEnglish || state.availabilityFor(lang)?.hasToEnglish == true)
-    }
-
   fun onMessage(message: TranslatorMessage) {
     when (message) {
       is TranslatorMessage.FromLang -> {
-        _isAutoSource.value = false
         _from.value = message.language
       }
-      TranslatorMessage.EnableAutoSource -> _isAutoSource.value = true
       is TranslatorMessage.ToLang -> _to.value = message.language
       is TranslatorMessage.SwapLanguages -> {
         val prevFrom = _from.value
         val prevTo = _to.value
         if (prevFrom != null && prevTo != null && canSwapLanguages(prevFrom, prevTo)) {
-          _isAutoSource.value = false
           _from.value = prevTo
           _to.value = prevFrom
         }

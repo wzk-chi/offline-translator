@@ -17,7 +17,6 @@
 
 package dev.davidv.translator.ui.components
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -34,13 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.davidv.translator.Language
 import dev.davidv.translator.R
-import dev.davidv.translator.TranslatorMessage
 
 private class InputSource(
   val iconRes: Int,
@@ -55,27 +52,18 @@ private class InputSource(
 private fun rememberInputSources(
   input: String,
   from: Language,
-  onMessage: (TranslatorMessage) -> Unit,
   voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
-  isAutoSource: Boolean,
   includeVoice: Boolean = true,
 ): List<InputSource> {
-  val context = LocalContext.current
-  val voiceButton = if (includeVoice) rememberVoiceInputButton(voiceInput, input, from, onMessage) else null
+  val voiceButton = if (includeVoice) rememberVoiceInputButton(voiceInput, input, from) else null
   val screen =
     InputSource(
       iconRes = R.drawable.videocam,
       label = stringResource(R.string.a11y_translate_screen_live),
-      onClick = {
-        if (isAutoSource) {
-          Toast.makeText(context, context.getString(R.string.screen_translate_needs_source), Toast.LENGTH_LONG).show()
-        } else {
-          actions.startScreen()
-        }
-      },
+      onClick = actions.startScreen,
     ).takeIf { screenTranslateEnabled }
   val voice =
     voiceButton?.let {
@@ -102,16 +90,14 @@ private fun rememberInputSources(
 fun InputSourceRow(
   input: String,
   from: Language,
-  onMessage: (TranslatorMessage) -> Unit,
   voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
-  isAutoSource: Boolean,
   modifier: Modifier = Modifier,
 ) {
   val sources =
-    rememberInputSources(input, from, onMessage, voiceInput, actions, onCameraClick, screenTranslateEnabled, isAutoSource)
+    rememberInputSources(input, from, voiceInput, actions, onCameraClick, screenTranslateEnabled)
 
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -135,16 +121,14 @@ fun InputSourceRow(
 fun InputSourceMenu(
   input: String,
   from: Language,
-  onMessage: (TranslatorMessage) -> Unit,
   voiceInput: VoiceInput,
   actions: ImageSourceActions,
   onCameraClick: () -> Unit,
   screenTranslateEnabled: Boolean,
-  isAutoSource: Boolean,
   includeVoice: Boolean = true,
 ) {
   val sources =
-    rememberInputSources(input, from, onMessage, voiceInput, actions, onCameraClick, screenTranslateEnabled, isAutoSource, includeVoice)
+    rememberInputSources(input, from, voiceInput, actions, onCameraClick, screenTranslateEnabled, includeVoice)
   var expanded by remember { mutableStateOf(false) }
 
   Box {

@@ -30,7 +30,6 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
 import dev.davidv.translator.LaunchMode
-import dev.davidv.translator.MainSelection
 import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.SpokenLanguage
 import dev.davidv.translator.TranslationCoordinator
@@ -109,6 +108,7 @@ class TranslatorViewModel(
       catalog = languageStateManager.catalog,
       uiEvents = eventSink,
       onText = translation::showDictated,
+      onConversationText = translation::acceptConversationSpeech,
     )
 
   private val _currentLaunchMode = MutableStateFlow(initialLaunchMode)
@@ -123,10 +123,7 @@ class TranslatorViewModel(
   private val _historyEntries = MutableStateFlow<List<TranslationHistoryEntry>>(emptyList())
   val historyEntries: StateFlow<List<TranslationHistoryEntry>> = _historyEntries.asStateFlow()
 
-  private var pendingConversationSpeech: ConversationSpeechRequest? = null
   private var initialShareDelivered = false
-  private val _pendingSpeechSide = MutableStateFlow<ConversationSide?>(null)
-  val pendingSpeechSide: StateFlow<ConversationSide?> = _pendingSpeechSide.asStateFlow()
 
   // Deep link from the system TTS settings ("install voice data"). Conflated so a
   // request raised before the UI is listening is still delivered, exactly once.
@@ -136,7 +133,9 @@ class TranslatorViewModel(
   init {
     if (historyStore != null) {
       viewModelScope.launch {
-        translation.selection.collect { if (it == MainSelection.NoLanguages) finishConversationSpeech(null) }
+        // Draft edits and side changes can bypass handleMessage. An invalidated
+        // speech result can no longer be applied, so stop recording as well.
+        translation.requestVersions.collect { dictation.cancelStaleConversation(it) }
       }
       viewModelScope.launch {
         historyStore.entries
@@ -211,10 +210,12 @@ class TranslatorViewModel(
       is TranslatorMessage.TextInput,
       is TranslatorMessage.EditAsText,
       is TranslatorMessage.FromLang,
+      is TranslatorMessage.ToLang,
+      is TranslatorMessage.AddTab,
+      is TranslatorMessage.RemoveTab,
       is TranslatorMessage.SetImageUri,
       is TranslatorMessage.SetDocumentPath,
       TranslatorMessage.SwapLanguages,
-      TranslatorMessage.EnableAutoSource,
       TranslatorMessage.ClearInput,
       -> true
       else -> false
@@ -259,19 +260,13 @@ class TranslatorViewModel(
     document?.let(documents::importShared)
   }
 
-  fun beginConversationSpeech(side: ConversationSide): String? {
-    if (pendingConversationSpeech != null) return null
-    val request = translation.beginConversationSpeech(side) ?: return null
-    pendingConversationSpeech = request
-    _pendingSpeechSide.value = side
-    return request.fromCode
-  }
-
-  fun finishConversationSpeech(text: String?) {
-    val request = pendingConversationSpeech ?: return
-    pendingConversationSpeech = null
-    _pendingSpeechSide.value = null
-    if (!text.isNullOrBlank()) translation.acceptConversationSpeech(request, text)
+  fun startConversationDictation(side: ConversationSide) {
+    if (dictation.state.value != DictationState.Idle) return
+    val request = translation.beginConversationSpeech(side) ?: return
+    val language = languageStateManager.languageByCode(request.fromCode) ?: return
+    if (languageStateManager.languageState.value.availabilityFor(language)?.asrFiles != true) return
+    speech.stop()
+    dictation.start(SpokenLanguage.Known(language), typed = "", conversation = request)
   }
 
   fun toggleHistoryFavorite(id: String) {

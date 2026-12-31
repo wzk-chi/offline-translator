@@ -19,8 +19,6 @@ package dev.davidv.translator.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -28,6 +26,7 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.util.Log
 import android.view.GestureDetector
@@ -83,6 +82,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -95,6 +95,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -159,12 +160,10 @@ private val DEBUG_SHOW_TRACKER_STATUS: Boolean = dev.davidv.translator.BuildConf
 fun LiveCameraScreen(
   from: Language,
   to: Language,
-  isAutoSource: Boolean,
   canSwap: Boolean,
   languageState: LanguageAvailabilityState,
   languageMetadata: Map<Language, LanguageMetadata>,
   onMessage: (TranslatorMessage) -> Unit,
-  showAutoOption: Boolean,
   liveOverlayDefaultEnabled: Boolean,
   catalog: dev.davidv.translator.LanguageCatalog,
   onClose: () -> Unit,
@@ -177,7 +176,7 @@ fun LiveCameraScreen(
         PackageManager.PERMISSION_GRANTED,
     )
   }
-  var hasAsked by remember { mutableStateOf(permissionGranted) }
+  var hasAsked by rememberSaveable { mutableStateOf(permissionGranted) }
   val requestPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       permissionGranted = granted
@@ -192,14 +191,6 @@ fun LiveCameraScreen(
 
   BackHandler { onClose() }
 
-  DisposableEffect(Unit) {
-    val activity = context as? Activity
-    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-    onDispose {
-      activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-  }
-
   Box(
     modifier =
       Modifier
@@ -211,12 +202,10 @@ fun LiveCameraScreen(
         CameraSurface(
           from = from,
           to = to,
-          isAutoSource = isAutoSource,
           canSwap = canSwap,
           languageState = languageState,
           languageMetadata = languageMetadata,
           onMessage = onMessage,
-          showAutoOption = showAutoOption,
           liveOverlayDefaultEnabled = liveOverlayDefaultEnabled,
           catalog = catalog,
           onImageCaptured = onImageCaptured,
@@ -278,12 +267,10 @@ private fun PermissionPrompt(
 private fun CameraSurface(
   from: Language,
   to: Language,
-  isAutoSource: Boolean,
   canSwap: Boolean,
   languageState: LanguageAvailabilityState,
   languageMetadata: Map<Language, LanguageMetadata>,
   onMessage: (TranslatorMessage) -> Unit,
-  showAutoOption: Boolean,
   liveOverlayDefaultEnabled: Boolean,
   catalog: dev.davidv.translator.LanguageCatalog,
   onImageCaptured: (Uri) -> Unit,
@@ -294,15 +281,7 @@ private fun CameraSurface(
 
   var torchOn by remember { mutableStateOf(false) }
   val hasPaddleOcrModels =
-    remember(catalog, languageState, from.code, isAutoSource) {
-      if (isAutoSource) {
-        languageState.allLanguages().any { language ->
-          catalog.installedOcrEngines(language.code).contains("ppocr")
-        }
-      } else {
-        catalog.installedOcrEngines(from.code).contains("ppocr")
-      }
-    }
+    remember(catalog, from.code) { catalog.installedOcrEngines(from.code).contains("ppocr") }
   var liveOverlayOn by remember { mutableStateOf(liveOverlayDefaultEnabled && hasPaddleOcrModels) }
   var camera by remember { mutableStateOf<Camera?>(null) }
   val cameraControl = camera?.cameraControl
@@ -441,7 +420,7 @@ private fun CameraSurface(
     onDispose { cameraSurfaceExecutor.shutdown() }
   }
 
-  LaunchedEffect(from.code, isAutoSource, hasPaddleOcrModels, liveOverlayDefaultEnabled) {
+  LaunchedEffect(from.code, hasPaddleOcrModels, liveOverlayDefaultEnabled) {
     liveOverlayOn = liveOverlayDefaultEnabled && hasPaddleOcrModels
     if (!liveOverlayOn) liveOcrEngine.clear()
   }
@@ -568,8 +547,8 @@ private fun CameraSurface(
   // Push language config into the tracker whenever it changes. The
   // pipeline only diffs the call internally if the codes/auto flag
   // actually change, so calling once per real change is safe and cheap.
-  LaunchedEffect(liveOcrEngine, from.code, to.code, isAutoSource) {
-    liveOcrEngine.setLanguages(from, to, isAutoSource)
+  LaunchedEffect(liveOcrEngine, from.code, to.code) {
+    liveOcrEngine.setLanguages(from, to, false)
   }
 
   // Tap-to-focus = fresh-start intent. The GL thread doesn't see the
@@ -667,12 +646,33 @@ private fun CameraSurface(
     onDispose { liveSurfaceView.setOnTouchListener(null) }
   }
 
-  DisposableEffect(lifecycleOwner, liveSurfaceView) {
+  val hostView = LocalView.current
+  DisposableEffect(lifecycleOwner, liveSurfaceView, hostView) {
+    val displays = context.getSystemService(DisplayManager::class.java)
+    var disposed = false
+    var boundProvider: ProcessCameraProvider? = null
+
+    fun updateRotation() {
+      val rotation = hostView.display?.rotation ?: return
+      imageCapture.targetRotation = rotation
+      preview.targetRotation = rotation
+      camera?.cameraInfo?.let { liveSurfaceView.setCameraOrientationDegrees(it.getSensorRotationDegrees(rotation)) }
+    }
+
+    // A half turn can change the display rotation without recreating the activity.
+    val listener = object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+      override fun onDisplayRemoved(displayId: Int) = Unit
+      override fun onDisplayChanged(displayId: Int) {
+        if (!disposed && hostView.display?.displayId == displayId) updateRotation()
+      }
+    }
+    displays?.registerDisplayListener(listener, null)
     val providerFuture = ProcessCameraProvider.getInstance(context)
     providerFuture.addListener({
-      val provider = providerFuture.get()
+      if (disposed) return@addListener
       try {
-        provider.unbindAll()
+        val provider = providerFuture.get()
         // CameraX `Preview` writes camera frames into the GL surface
         // view's SurfaceTexture (GL_TEXTURE_EXTERNAL_OES). The render
         // thread, woken by SurfaceTexture.onFrameAvailable, GPU-renders
@@ -691,18 +691,17 @@ private fun CameraSurface(
           )
         camera = boundCamera
         hasFlashUnit = boundCamera.cameraInfo.hasFlashUnit()
-        // Sensor mount angle (CW degrees the sensor is rotated vs the
-        // natural display orientation). Plumbed into the UV xform so the
-        // composite is upright on devices with a non-90° mount, instead
-        // of hard-coding the back-camera-on-portrait-phone case.
-        liveSurfaceView.setCameraOrientationDegrees(boundCamera.cameraInfo.sensorRotationDegrees)
+        boundProvider = provider
+        updateRotation()
       } catch (e: Exception) {
         Log.e(TAG, "Failed to bind camera", e)
       }
     }, mainExecutor)
 
     onDispose {
-      runCatching { providerFuture.get().unbindAll() }
+      disposed = true
+      displays?.unregisterDisplayListener(listener)
+      boundProvider?.unbind(imageCapture, preview)
     }
   }
 
@@ -764,12 +763,10 @@ private fun CameraSurface(
     TopLanguagePills(
       from = from,
       to = to,
-      isAutoSource = isAutoSource,
       canSwap = canSwap,
       languageState = languageState,
       languageMetadata = languageMetadata,
       onMessage = onMessage,
-      showAutoOption = showAutoOption,
       modifier =
         Modifier
           .fillMaxWidth()
@@ -838,16 +835,14 @@ private fun CameraSurface(
 private fun TopLanguagePills(
   from: Language,
   to: Language,
-  isAutoSource: Boolean,
   canSwap: Boolean,
   languageState: LanguageAvailabilityState,
   languageMetadata: Map<Language, LanguageMetadata>,
   onMessage: (TranslatorMessage) -> Unit,
-  showAutoOption: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val fromLanguages = languageState.sourceLanguages().filter { isAutoSource || it != from }
-  val toLanguages = languageState.targetLanguages().filter { (isAutoSource || it != from) && it != to }
+  val fromLanguages = languageState.sourceLanguages().filter { it != from && it != to }
+  val toLanguages = languageState.targetLanguages().filter { it != from && it != to }
   val pillShape = RoundedCornerShape(50)
   val pillBackground = Color.Black.copy(alpha = 0.5f)
 
@@ -869,15 +864,12 @@ private fun TopLanguagePills(
         availableLanguages = fromLanguages,
         languageMetadata = languageMetadata,
         onLanguageSelected = { onMessage(TranslatorMessage.FromLang(it)) },
-        isAutoSource = isAutoSource,
-        showAutoOption = showAutoOption,
-        onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
         textColor = Color.White,
         marquee = false,
       )
     }
     val context = LocalContext.current
-    val swapHint = if (isAutoSource) R.string.swap_choose_source else R.string.home_reverse_unavailable
+    val swapHint = R.string.home_reverse_unavailable
     CompositionLocalProvider(LocalContentColor provides Color.White) {
       IconButton(
         onClick = {

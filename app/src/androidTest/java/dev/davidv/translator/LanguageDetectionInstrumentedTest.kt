@@ -38,7 +38,7 @@ class LanguageDetectionInstrumentedTest {
   val composeTestRule = createAndroidComposeRule<MainActivity>()
 
   @Test
-  fun italianWithoutModelShowsDownloadInResultCard() {
+  fun explicitItalianWithoutModelShowsDownloadInResultCard() {
     TestUtils.setupLanguagesForApp()
     val activity = composeTestRule.activity
     val app = activity.application as TranslatorApplication
@@ -50,7 +50,7 @@ class LanguageDetectionInstrumentedTest {
     val italian = checkNotNull(vm.languageStateManager.languageByCode("it"))
     val expected = activity.getString(R.string.text_missing_model, italian.localizedName())
     composeTestRule.runOnIdle {
-      vm.handleMessage(TranslatorMessage.EnableAutoSource)
+      vm.handleMessage(TranslatorMessage.FromLang(italian))
     }
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     val field = checkNotNull(device.wait(Until.findObject(By.desc(activity.getString(R.string.a11y_primary_input))), 5000))

@@ -27,6 +27,7 @@
     <string name="settings_languages">Languages</string>
     <string name="settings_language_packs">Language Packs</string>
     <string name="settings_general">General</string>
+    <string name="settings_lock_portrait">Lock to portrait</string>
     <string name="settings_font_size">Font Size</string>
     <string name="settings_font_sample">This is some example text</string>
     <string name="settings_tap_notification">Quick Translate notification</string>
@@ -67,7 +68,7 @@
     <string name="settings_advanced">Advanced</string>
     <string name="settings_catalog_url">Catalog URL</string>
     <string name="settings_external_storage">Use external storage</string>
-    <string name="settings_disable_autodetect">Disable automatic language detection</string>
+    <string name="settings_disable_autodetect">Disable source language suggestions</string>
     <string name="settings_experimental_screen_translate">Screen translate (experimental)</string>
     <string name="settings_multi_target">Multiple target languages</string>
     <string name="a11y_add_target_language">Add target language</string>
@@ -85,8 +86,8 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_no_languages_available">No languages available</string>
-    <string name="settings_default_from">Default \'from\' language</string>
-    <string name="settings_default_to">Default \'to\' language</string>
+    <string name="settings_default_from">Default source language</string>
+    <string name="settings_default_to">Default target language</string>
     <string name="settings_adblock_support">Ad blocking</string>
     <string name="settings_about_get_help">Get help / report issue</string>
     <string name="settings_logs_copied">App logs copied to clipboard</string>
@@ -133,7 +134,7 @@
     <string name="camera_permission_rationale">Camera permission is needed for live translate.</string>
     <string name="camera_need_ocr_models">You need to download the text-recognition models for this language</string>
     <string name="browser_page_language_missing">This page is in %1$s, which isn\'t installed</string>
-    <string name="browser_no_source_language">No source language available. Install one from the main screen first, or set a default source language in settings.</string>
+    <string name="browser_no_source_language">Install a translation language pack on the main screen to translate web pages.</string>
     <string name="browser_reader_unavailable">Reader mode unavailable for this page</string>
     <string name="browser_translate_image">Translate image</string>
     <string name="screen_translating_notification">Translating screen</string>
@@ -399,4 +400,6 @@
     <string name="direction_no_source">%1$s is unavailable as a source. Choose another source language.</string>
     <string name="direction_no_target">%1$s is unavailable as a target. Choose another target language.</string>
     <string name="voice_replace_unsaved">Voice input will replace your unsaved text.</string>
+    <string name="dictation_empty">No speech recognized. Tap the microphone to try again.</string>
+    <string name="dictation_unsupported">Offline voice input is unavailable for %1$s.</string>
 </resources>

@@ -48,6 +48,7 @@ data class AppSettings(
   val experimentalScreenTranslate: Boolean = false,
   val enableOutputTransliteration: Boolean = true,
   val useExternalStorage: Boolean = false,
+  val lockPortrait: Boolean = true,
   val fontFactor: Float = 1.0f,
   val showTransliterationOnInput: Boolean = false,
   val onlyShowOutputOnReadonlyModal: Boolean = false,

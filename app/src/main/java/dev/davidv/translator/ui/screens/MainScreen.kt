@@ -182,7 +182,6 @@ fun MainScreen(
   voiceInput: VoiceInput = VoiceInput.NONE,
   launchMode: LaunchMode,
   pendingSharedImage: Flow<android.net.Uri>? = null,
-  isAutoSource: Boolean = false,
   textIssue: TextIssue? = null,
   canUndoClear: Boolean = false,
   onRetryText: () -> Unit = {},
@@ -222,7 +221,7 @@ fun MainScreen(
   var flipped by rememberSaveable { mutableStateOf(false) }
   val baseFrom = home?.selection?.source ?: from
   val baseTo = home?.selection?.target ?: to
-  val lowerVoiceLanguage = detectedLanguage?.takeIf { isAutoSource && displayImage == null } ?: baseFrom
+  val lowerVoiceLanguage = baseFrom
   val context = LocalContext.current
   val voice = home?.let { rememberConversationVoice(it.viewModel) }
   val showingHistory = home?.showingHistory == true
@@ -272,8 +271,6 @@ fun MainScreen(
   val extraTopPadding = if (launchMode == LaunchMode.Normal) 0.dp else 8.dp
   val showOnlyOutputInReadonlyModal =
     launchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal
-  val detectedInstalled =
-    detectedLanguage?.takeIf(languageState::canBeSource)
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
   val layoutDensity = AppLayout.density
   val dimens = layoutDensity.dimens
@@ -286,9 +283,6 @@ fun MainScreen(
         languageState = languageState,
         languageMetadata = languageMetadata,
         onMessage = onMessage,
-        isAutoSource = isAutoSource,
-        detectedInstalled = detectedLanguage,
-        showAutoOption = !settings.disableCLD,
         drawable =
           if (launchMode == LaunchMode.Normal) {
             Pair("Settings", R.drawable.settings)
@@ -309,12 +303,10 @@ fun MainScreen(
     InputSourceMenu(
       input = home?.lowerText ?: input,
       from = baseFrom,
-      onMessage = onMessage,
       voiceInput = voiceInput,
       actions = sourceActions,
       onCameraClick = openCamera,
       screenTranslateEnabled = settings.experimentalScreenTranslate,
-      isAutoSource = isAutoSource,
       includeVoice = false,
     )
   }
@@ -422,7 +414,7 @@ fun MainScreen(
               // short to share with it, so popups draw it outside their bounds
               // (TranslatorApp) and none is drawn here.
               val detectedLanguageSection: (@Composable () -> Unit)? =
-                if (launchMode == LaunchMode.Normal && !(isAutoSource && textIssue != null)) {
+                if (launchMode == LaunchMode.Normal) {
                   {
                     Box(modifier = Modifier.testTag("export-section:Detected language")) {
                       DetectedLanguageSection(
@@ -431,7 +423,6 @@ fun MainScreen(
                         languageState = languageState,
                         onMessage = onMessage,
                         downloads = downloads,
-                        isAutoSource = isAutoSource,
                         onEvent = { event ->
                           when (event) {
                             is LanguageEvent.Download -> onDownload(DownloadRequest.Core(event.language))
@@ -523,11 +514,7 @@ fun MainScreen(
                   )
                 } else {
                   Text(
-                    if (!upper && !translated && isAutoSource && detectedLanguage == null) {
-                      stringResource(R.string.langsel_auto)
-                    } else {
-                      stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName())
-                    },
+                    stringResource(if (translated) R.string.home_translated else R.string.home_original, language.nativeName()),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -567,11 +554,7 @@ fun MainScreen(
                               R.drawable.videocam,
                               stringResource(R.string.a11y_translate_screen_live),
                               onClick = {
-                                if (isAutoSource) {
-                                  Toast.makeText(context, R.string.screen_translate_needs_source, Toast.LENGTH_LONG).show()
-                                } else {
-                                  sourceActions.startScreen()
-                                }
+                                sourceActions.startScreen()
                               },
                             )
                           }
@@ -611,8 +594,6 @@ fun MainScreen(
                   sourceActions = sourceActions,
                   onCameraClick = openCamera,
                   screenTranslateEnabled = settings.experimentalScreenTranslate,
-                  isAutoSource = isAutoSource && !upper,
-                  detectedInstalled = detectedInstalled,
                   detectedSection = detectedLanguageSection.takeUnless { upper },
                   modifier = paneModifier.testTag("export-section:Input"),
                   header = if (home != null) { { panelHeader(upper, false, inputLanguage) } } else null,

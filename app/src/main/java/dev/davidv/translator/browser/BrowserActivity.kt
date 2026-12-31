@@ -55,13 +55,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +79,8 @@ import dev.davidv.translator.TranslatorApplication
 import dev.davidv.translator.adblock.AdblockManager
 import dev.davidv.translator.adblock.mapRequestType
 import dev.davidv.translator.adblock.refererOf
+import dev.davidv.translator.bindPortraitLock
 import dev.davidv.translator.isWebUrl
-import dev.davidv.translator.localizedName
 import dev.davidv.translator.ui.components.LanguageSelectionRow
 import dev.davidv.translator.ui.theme.TranslatorTheme
 import kotlinx.coroutines.CoroutineScope
@@ -102,9 +100,11 @@ class BrowserActivity : ComponentActivity() {
   }
 
   private lateinit var viewModel: BrowserViewModel
+  private var activeWebView: WebView? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    bindPortraitLock()
     enableEdgeToEdge()
     val app = application as TranslatorApplication
 
@@ -148,11 +148,30 @@ class BrowserActivity : ComponentActivity() {
             translationService = app.translationService,
             translationCoordinator = app.translationCoordinator,
             adblockManager = app.adblockManager,
+            onWebViewReady = { webView ->
+              activeWebView = webView
+              val state = viewModel.navigationState
+              viewModel.navigationState = null
+              if (state == null || webView.restoreState(state) == null) webView.loadUrl(viewModel.url.value)
+            },
             onFinish = { finish() },
           )
         }
       }
     }
+  }
+
+  override fun onDestroy() {
+    activeWebView?.let { webView ->
+      if (isChangingConfigurations) {
+        val state = Bundle()
+        if (webView.saveState(state) != null) viewModel.navigationState = state
+      } else if (viewModel.settings.value.clearWebTranslatorDataOnClose) {
+        clearWebTranslatorData(webView)
+      }
+    }
+    activeWebView = null
+    super.onDestroy()
   }
 
   private fun extractUrl(intent: Intent?): String? {
@@ -188,22 +207,17 @@ private fun BrowserScreen(
   translationService: TranslationService,
   translationCoordinator: TranslationCoordinator,
   adblockManager: AdblockManager,
+  onWebViewReady: (WebView) -> Unit,
   onFinish: () -> Unit,
 ) {
   val context = LocalContext.current
   val from by viewModel.from.collectAsStateWithLifecycle()
   val to by viewModel.to.collectAsStateWithLifecycle()
-  val isAutoSource by viewModel.isAutoSource.collectAsStateWithLifecycle()
-  val detected by viewModel.detected.collectAsStateWithLifecycle()
   val languageState by viewModel.languageState.collectAsStateWithLifecycle()
   val languageMetadata by viewModel.languageMetadata.collectAsStateWithLifecycle()
-  val url by viewModel.url.collectAsStateWithLifecycle()
-  val settings by viewModel.settings.collectAsStateWithLifecycle()
   val darkTheme = isSystemInDarkTheme()
 
-  if (to == null) return
-
-  if (from == null) {
+  if (from == null || to == null) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
       Text(
         text = stringResource(R.string.browser_no_source_language),
@@ -220,15 +234,6 @@ private fun BrowserScreen(
   val readerActive = readerPageState.reader is ReaderState.Active
   val readerVisible = readerPageState.reader != ReaderState.Idle
   val webViewRef = remember { arrayOfNulls<WebView>(1) }
-  val detectedSource = detected?.takeIf { it in languageState.sourceLanguages() }
-
-  LaunchedEffect(isAutoSource, detected) {
-    val missing = detected
-    if (isAutoSource && missing != null && detectedSource == null) {
-      Toast.makeText(context, context.getString(R.string.browser_page_language_missing, missing.localizedName()), Toast.LENGTH_LONG).show()
-    }
-  }
-
   BackHandler {
     val wv = webViewRef[0]
     if (wv != null && wv.canGoBack()) {
@@ -240,8 +245,7 @@ private fun BrowserScreen(
 
   Box(modifier = Modifier.fillMaxSize()) {
     BrowserWebView(
-      url = url,
-      source = if (isAutoSource) BrowserSource.Auto else BrowserSource.Fixed(from!!),
+      source = BrowserSource.Fixed(from!!),
       targetLang = to!!,
       detectPageLanguage = viewModel::detectPageLanguage,
       contentScript = contentScript,
@@ -249,7 +253,6 @@ private fun BrowserScreen(
       translationService = translationService,
       translationCoordinator = translationCoordinator,
       adblockManager = adblockManager,
-      clearDataOnClose = settings.clearWebTranslatorDataOnClose,
       darkTheme = darkTheme,
       onScrollDelta = { y, dy ->
         if (y < TOPBAR_TOP_SHOW_PX) {
@@ -278,7 +281,10 @@ private fun BrowserScreen(
           }
         }
       },
-      onWebViewReady = { webViewRef[0] = it },
+      onWebViewReady = { webView ->
+        webViewRef[0] = webView
+        onWebViewReady(webView)
+      },
       readerController = readerController,
     )
 
@@ -296,12 +302,10 @@ private fun BrowserScreen(
             from = from!!,
             to = to!!,
             canSwap = viewModel.canSwapLanguages(from!!, to!!),
+            allowSameLanguage = false,
             languageState = languageState,
             languageMetadata = languageMetadata,
             onMessage = viewModel::onMessage,
-            isAutoSource = isAutoSource,
-            detectedInstalled = detectedSource,
-            showAutoOption = !settings.disableCLD,
             drawable =
               Pair(
                 if (readerActive) "Exit reader mode" else "Reader mode",
@@ -330,7 +334,6 @@ private fun BrowserScreen(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun BrowserWebView(
-  url: String,
   source: BrowserSource,
   targetLang: Language,
   detectPageLanguage: suspend (String) -> Language?,
@@ -339,7 +342,6 @@ private fun BrowserWebView(
   translationService: TranslationService,
   translationCoordinator: TranslationCoordinator,
   adblockManager: AdblockManager,
-  clearDataOnClose: Boolean,
   darkTheme: Boolean,
   onScrollDelta: (y: Int, dy: Int) -> Unit,
   onWebViewReady: (WebView) -> Unit,
@@ -354,15 +356,8 @@ private fun BrowserWebView(
   val bridgeToken = remember { UUID.randomUUID().toString() }
   val translatorBridgeName = remember { "__translatorBridge_${bridgeToken.filter { it != '-' }}" }
   val adblockBridgeName = remember { "__adblockBridge_${bridgeToken.filter { it != '-' }}" }
-  val clearDataOnCloseState = rememberUpdatedState(clearDataOnClose)
   val touchCoords = remember { intArrayOf(0, 0) }
   var imageMenuOffset by remember { mutableStateOf<IntOffset?>(null) }
-
-  DisposableEffect(Unit) {
-    onDispose {
-      if (clearDataOnCloseState.value) clearWebTranslatorData(webViewRef[0])
-    }
-  }
 
   LaunchedEffect(adblockReady) {
     if (!adblockReady) return@LaunchedEffect
@@ -534,7 +529,6 @@ private fun BrowserWebView(
             }
 
           onWebViewReady(webView)
-          webView.loadUrl(url)
           webView
         },
         update = { webView ->
@@ -583,8 +577,8 @@ private fun BrowserWebView(
   }
 }
 
-private fun clearWebTranslatorData(webView: WebView?) {
-  webView?.clearCache(true)
+private fun clearWebTranslatorData(webView: WebView) {
+  webView.clearCache(true)
   CookieManager.getInstance().apply {
     removeAllCookies(null)
     flush()

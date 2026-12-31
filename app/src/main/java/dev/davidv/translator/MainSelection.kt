@@ -86,6 +86,15 @@ class MainSelectionRules(
   fun withExplicitSource(current: MainSelection.Ready, source: Language): MainSelection.Ready =
     current.copy(source = source)
 
+  // Settings apply a usable default pair. Explicit choices on the translation screen
+  // can still keep a matching target and show the same-language explanation.
+  fun withDefaultTarget(current: MainSelection.Ready, target: Language): MainSelection.Ready {
+    if (!availability.canBeTarget(target)) return current
+    val source = current.source.takeIf { it != target && canTranslate(it, target) }
+      ?: sourceFor(target) ?: return current
+    return MainSelection.Ready(source, current.targets.select(target))
+  }
+
   // The button's state can lag a catalog publish, so a swap that no longer translates is dropped.
   fun swapped(current: MainSelection.Ready): MainSelection.Ready? {
     if (!canTranslate(current.target, current.source)) return null

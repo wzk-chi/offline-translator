@@ -136,6 +136,15 @@ sealed interface DownloadStatus {
   ) : DownloadStatus
 }
 
+// Keep the first task at equal priority so progress stays on the same transfer.
+internal fun DownloadStatus?.prioritize(other: DownloadStatus?): DownloadStatus? =
+  when {
+    this is DownloadStatus.Running -> this
+    other is DownloadStatus.Running -> other
+    this == DownloadStatus.Queued || other == DownloadStatus.Queued -> DownloadStatus.Queued
+    else -> this ?: other
+  }
+
 val DownloadStatus?.inFlightProgress: Float?
   get() =
     when (this) {

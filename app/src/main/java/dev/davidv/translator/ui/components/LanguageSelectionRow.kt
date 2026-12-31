@@ -59,10 +59,8 @@ fun LanguageSelectionRow(
   onMessage: (TranslatorMessage) -> Unit,
   onSettings: (() -> Unit)?,
   drawable: Pair<String, Int>,
-  isAutoSource: Boolean = false,
-  detectedInstalled: Language? = null,
-  showAutoOption: Boolean = false,
   bottomBar: Boolean = false,
+  allowSameLanguage: Boolean = true,
 ) {
   val dimens = AppLayout.dimens
   val titleStyle =
@@ -76,8 +74,8 @@ fun LanguageSelectionRow(
     horizontalArrangement = Arrangement.spacedBy(2.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    val fromLanguages = languageState.sourceLanguages().filter { isAutoSource || it != from }
-    val toLanguages = languageState.targetLanguages().filter { it != to }
+    val fromLanguages = languageState.sourceLanguages().filter { it != from && (allowSameLanguage || it != to) }
+    val toLanguages = languageState.targetLanguages().filter { it != to && (allowSameLanguage || it != from) }
 
     LanguageSelector(
       selectedLanguage = from,
@@ -87,18 +85,12 @@ fun LanguageSelectionRow(
         onMessage(TranslatorMessage.FromLang(language))
       },
       modifier = if (bottomBar) Modifier.weight(1f) else Modifier.widthIn(max = dimens.languageSelectorMaxWidth),
-      isAutoSource = isAutoSource,
-      detectedInstalled = detectedInstalled,
-      showAutoOption = showAutoOption,
-      onAutoSelected = { onMessage(TranslatorMessage.EnableAutoSource) },
       centered = bottomBar,
       textStyle = titleStyle,
     )
     val context = LocalContext.current
-    val source = if (isAutoSource) detectedInstalled else from
     val reason = when {
-      source == null -> R.string.swap_choose_source
-      source == to -> R.string.swap_same
+      from == to -> R.string.swap_same
       !canSwap -> R.string.home_reverse_unavailable
       else -> null
     }

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -66,10 +64,6 @@ fun LanguageSelector(
   languageMetadata: Map<Language, LanguageMetadata>,
   onLanguageSelected: (Language) -> Unit,
   modifier: Modifier = Modifier,
-  isAutoSource: Boolean = false,
-  detectedInstalled: Language? = null,
-  showAutoOption: Boolean = false,
-  onAutoSelected: (() -> Unit)? = null,
   textColor: androidx.compose.ui.graphics.Color? = null,
   marquee: Boolean = true,
   centered: Boolean = true,
@@ -78,13 +72,7 @@ fun LanguageSelector(
   var expanded by remember { mutableStateOf(false) }
   val interactionSource = remember { MutableInteractionSource() }
 
-  val displayText =
-    when {
-      isAutoSource && detectedInstalled != null ->
-        stringResource(R.string.langsel_auto_detected, detectedInstalled.localizedName())
-      isAutoSource -> stringResource(R.string.langsel_auto)
-      else -> selectedLanguage.localizedName()
-    }
+  val displayText = selectedLanguage.localizedName()
 
   Box(
     modifier = modifier,
@@ -96,6 +84,7 @@ fun LanguageSelector(
           .then(if (marquee) Modifier.basicMarquee() else Modifier)
           .clip(RoundedCornerShape(10.dp))
           .clickable(
+            enabled = availableLanguages.isNotEmpty(),
             interactionSource = interactionSource,
             indication = null,
           ) {
@@ -112,29 +101,9 @@ fun LanguageSelector(
     )
 
     DropdownMenu(
-      expanded = expanded,
+      expanded = expanded && availableLanguages.isNotEmpty(),
       onDismissRequest = { expanded = false },
     ) {
-      if (showAutoOption && onAutoSelected != null) {
-        DropdownMenuItem(
-          text = {
-            Text(
-              text = stringResource(R.string.langsel_auto),
-              color =
-                if (isAutoSource) {
-                  MaterialTheme.colorScheme.primary
-                } else {
-                  MaterialTheme.colorScheme.onSurface
-                },
-            )
-          },
-          onClick = {
-            onAutoSelected()
-            expanded = false
-          },
-        )
-        HorizontalDivider()
-      }
       availableLanguages
         .sortedWith(
           compareByDescending<Language> { languageMetadata[it]?.favorite ?: false }
@@ -224,56 +193,6 @@ fun LanguageSelectorSpanishPreview() {
           ),
         languageMetadata = mapOf(previewLanguage("es", "Spanish") to LanguageMetadata(favorite = true)),
         onLanguageSelected = { },
-      )
-    }
-  }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun LanguageSelectorAutoNoDetectionPreview() {
-  TranslatorTheme {
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-    ) {
-      LanguageSelector(
-        selectedLanguage = previewLanguage("en", "English"),
-        availableLanguages =
-          listOf(
-            previewLanguage("en", "English"),
-            previewLanguage("es", "Spanish"),
-          ),
-        languageMetadata = emptyMap(),
-        onLanguageSelected = { },
-        isAutoSource = true,
-        detectedInstalled = null,
-        showAutoOption = true,
-        onAutoSelected = {},
-      )
-    }
-  }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun LanguageSelectorAutoSpanishPreview() {
-  TranslatorTheme {
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-    ) {
-      LanguageSelector(
-        selectedLanguage = previewLanguage("es", "Spanish"),
-        availableLanguages =
-          listOf(
-            previewLanguage("en", "English"),
-            previewLanguage("es", "Spanish"),
-          ),
-        languageMetadata = emptyMap(),
-        onLanguageSelected = { },
-        isAutoSource = true,
-        detectedInstalled = previewLanguage("es", "Spanish"),
-        showAutoOption = true,
-        onAutoSelected = {},
       )
     }
   }

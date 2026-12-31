@@ -55,6 +55,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +83,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import dev.davidv.translator.R
 import dev.davidv.translator.TranslatorApplication
+import dev.davidv.translator.bindPortraitLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +99,7 @@ private const val HANDLE_DRAW_RADIUS_PX = 18f
 class DocAlignActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    bindPortraitLock()
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -177,6 +181,12 @@ class DocAlignActivity : ComponentActivity() {
   }
 }
 
+// Save image coordinates only. The bitmap is decoded again when Android recreates the editor.
+private val cornersSaver = Saver<List<Offset>, FloatArray>(
+  save = { points -> points.flatMap { listOf(it.x, it.y) }.toFloatArray() },
+  restore = { values -> values.asList().chunked(2).map { Offset(it[0], it[1]) } },
+)
+
 @Composable
 private fun DocAlignScreen(
   inputUri: Uri,
@@ -190,7 +200,8 @@ private fun DocAlignScreen(
   var bitmap by remember(inputUri) { mutableStateOf<Bitmap?>(null) }
   var imageBmp by remember(inputUri) { mutableStateOf<ImageBitmap?>(null) }
   var imageSize by remember(inputUri) { mutableStateOf(IntSize.Zero) }
-  var corners by remember(inputUri) { mutableStateOf<List<Offset>>(emptyList()) }
+  var turns by rememberSaveable(inputUri) { mutableStateOf(0) }
+  var corners by rememberSaveable(inputUri, stateSaver = cornersSaver) { mutableStateOf<List<Offset>>(emptyList()) }
   var detecting by remember(inputUri) { mutableStateOf(true) }
   var redetecting by remember(inputUri) { mutableStateOf(false) }
   var errorMessage by remember(inputUri) { mutableStateOf<String?>(null) }
@@ -212,6 +223,7 @@ private fun DocAlignScreen(
     imageBmp = rotated.asImageBitmap()
     imageSize = IntSize(rotated.width, rotated.height)
     corners = reordered
+    turns = (turns + 1) % 4
   }
 
   val detectFn: suspend (Bitmap) -> DocumentDetection? =
@@ -226,9 +238,16 @@ private fun DocAlignScreen(
     }
 
   LaunchedEffect(inputUri) {
+    val restoredTurns = turns
     val loaded =
       withContext(Dispatchers.IO) {
-        runCatching { decodeOrientedBitmap(context, inputUri) }.getOrNull()
+        runCatching {
+          val src = decodeOrientedBitmap(context, inputUri) ?: return@runCatching null
+          if (restoredTurns == 0) src else {
+            val matrix = Matrix().apply { postRotate(90f * restoredTurns) }
+            Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+          }
+        }.getOrNull()
       }
     if (loaded == null) {
       errorMessage = context.getString(R.string.docalign_decode_failed)
@@ -239,6 +258,10 @@ private fun DocAlignScreen(
     imageBmp = loaded.asImageBitmap()
     imageSize = IntSize(loaded.width, loaded.height)
 
+    if (corners.size == 4) {
+      detecting = false
+      return@LaunchedEffect
+    }
     val detected = detectFn(loaded)
     corners =
       if (detected != null) {
@@ -343,7 +366,7 @@ private fun DocAlignScreen(
       modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton(onClick = { rotate90Clockwise() }) {
+      IconButton(enabled = !detecting && !redetecting, onClick = { rotate90Clockwise() }) {
         Icon(
           painter = painterResource(id = R.drawable.rotate_right),
           contentDescription = stringResource(R.string.a11y_rotate_90),

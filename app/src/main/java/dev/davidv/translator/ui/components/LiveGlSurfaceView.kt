@@ -67,15 +67,15 @@ class LiveGlSurfaceView(context: Context) :
   var pipelinePtr: Long = 0L
 
   /** Sensor → display rotation in CW 90° quadrants (0/1/2/3 =
-   *  0°/90°/180°/270°), derived from `CameraInfo.sensorRotationDegrees`
+   *  0°/90°/180°/270°), derived from `CameraInfo.getSensorRotationDegrees(displayRotation)`
    *  once the camera is bound. Defaults to 1 (90°), matching the
    *  common back-camera-on-portrait-phone case so the very first few
    *  frames before the camera binds still render upright. */
   @Volatile
   var rotQuadrant: Int = 1
 
-  /** Set the sensor mount rotation from a degrees value (0/90/180/270).
-   *  Bound to CameraInfo.sensorRotationDegrees in LiveCameraScreen. */
+  /** Set the sensor-to-display rotation from a degrees value (0/90/180/270).
+   *  Bound to CameraInfo.getSensorRotationDegrees(displayRotation) in LiveCameraScreen. */
   fun setCameraOrientationDegrees(degrees: Int) {
     val norm = ((degrees % 360) + 360) % 360
     rotQuadrant = norm / 90
@@ -478,7 +478,7 @@ class LiveGlSurfaceView(context: Context) :
      *  encoding:
      *
      *    - sensor → display rotation (`rotQuadrant`: 0/90/180/270 CW),
-     *      from `CameraInfo.sensorRotationDegrees` once the camera binds
+     *      from `CameraInfo.getSensorRotationDegrees(displayRotation)` once the camera binds
      *    - aspect-fill cropping (canonical aspect vs camera aspect): the
      *      narrower axis is shown 100%, the wider axis is cropped to
      *      match canonical aspect

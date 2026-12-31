@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    bindPortraitLock()
     enableEdgeToEdge()
     handleIntent(intent)
     if (isFinishing) return
@@ -81,10 +82,9 @@ class MainActivity : ComponentActivity() {
 
     // Deliver any shared input now that the ViewModel exists.
     viewModel.deliverInitialShare(sharedImageUri, sharedDocumentUri)
-    if (openLanguageManager) {
-      viewModel.requestLanguageManager()
-      openLanguageManager = false
-    }
+    // Navigation restores its own stack on rotation, so consume this launch extra only once.
+    if (openLanguageManager && savedInstanceState == null) viewModel.requestLanguageManager()
+    openLanguageManager = false
     // Launchers start static shortcuts with NEW_TASK | CLEAR_TASK, so the shortcut always arrives
     // here and never through onNewIntent.
     val startScreen = if (intent?.action == ACTION_OPEN_LIVE_CAMERA) StartScreen.LiveCamera else StartScreen.Main

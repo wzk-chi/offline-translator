@@ -82,7 +82,6 @@ sealed class TranslatorMessage {
 
   data object SwapLanguages : TranslatorMessage(), PairMessage
 
-  data object EnableAutoSource : TranslatorMessage(), PairMessage
 
   data object ClearInput : TranslatorMessage()
 

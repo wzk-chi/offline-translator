@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -60,11 +61,6 @@ private val filePickerMimeTypes =
     "application/x-subrip",
     "text/x-subrip",
   )
-
-private data class PendingImageImport(
-  val sourceUri: Uri?,
-  val cropOutputUri: Uri,
-)
 
 private fun createTemporaryImageUri(
   context: Context,
@@ -121,7 +117,7 @@ fun rememberImageSourceActions(
 ): ImageSourceActions {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val pendingImport = remember { mutableStateOf<PendingImageImport?>(null) }
+  val pendingOutputUri = rememberSaveable { mutableStateOf<Uri?>(null) }
 
   val colorScheme = MaterialTheme.colorScheme
   val toolbarColor = colorScheme.surface.toArgb()
@@ -129,7 +125,7 @@ fun rememberImageSourceActions(
   val activeWidgetColor = colorScheme.primary.toArgb()
   val rootBackgroundColor = colorScheme.background.toArgb()
 
-  val activeSourceUri = remember { mutableStateOf<Uri?>(null) }
+  val activeSourceUri = rememberSaveable { mutableStateOf<Uri?>(null) }
   val cropLauncherState = remember { mutableStateOf<((Intent) -> Unit)?>(null) }
 
   fun buildRectIntent(
@@ -165,7 +161,7 @@ fun rememberImageSourceActions(
 
   val cropImage =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      val activeImport = pendingImport.value
+      val outputUri = pendingOutputUri.value
       val resultIntent = result.data
       val sourceUri = activeSourceUri.value
       val ucropOutput = resultIntent?.let { UCrop.getOutput(it) }
@@ -175,33 +171,30 @@ fun rememberImageSourceActions(
       when {
         result.resultCode == android.app.Activity.RESULT_OK && ucropOutput != null -> {
           activeSourceUri.value = null
-          activeImport?.sourceUri?.let { deleteTemporaryImageUri(context, it) }
-          pendingImport.value = null
+          pendingOutputUri.value = null
           Log.d("ImageCrop", "Image cropped (rect): $ucropOutput")
           onMessage(TranslatorMessage.SetImageUri(ucropOutput, deleteAfterLoad = true))
         }
         result.resultCode == android.app.Activity.RESULT_OK && docAlignOutput != null -> {
           activeSourceUri.value = null
-          activeImport?.sourceUri?.let { deleteTemporaryImageUri(context, it) }
-          pendingImport.value = null
+          pendingOutputUri.value = null
           Log.d("ImageCrop", "Image cropped (doc-align): $docAlignOutput")
           onMessage(TranslatorMessage.SetImageUri(docAlignOutput, deleteAfterLoad = true))
         }
         result.resultCode == AppCropActivity.RESULT_SWITCH_TO_DOC_ALIGN &&
-          activeImport != null && sourceUri != null && launch != null -> {
+          outputUri != null && sourceUri != null && launch != null -> {
           Log.d("ImageCrop", "Switching to doc-align mode")
-          launch(buildDocAlignIntent(sourceUri, activeImport.cropOutputUri))
+          launch(buildDocAlignIntent(sourceUri, outputUri))
         }
         result.resultCode == DocAlignActivity.RESULT_SWITCH_TO_RECT &&
-          activeImport != null && sourceUri != null && launch != null -> {
+          outputUri != null && sourceUri != null && launch != null -> {
           Log.d("ImageCrop", "Switching to rectangular crop")
-          launch(buildRectIntent(sourceUri, activeImport.cropOutputUri))
+          launch(buildRectIntent(sourceUri, outputUri))
         }
         else -> {
           activeSourceUri.value = null
-          activeImport?.sourceUri?.let { deleteTemporaryImageUri(context, it) }
-          activeImport?.cropOutputUri?.let { deleteTemporaryImageUri(context, it) }
-          pendingImport.value = null
+          outputUri?.let { deleteTemporaryImageUri(context, it) }
+          pendingOutputUri.value = null
           Log.d("ImageCrop", "Crop cancelled or failed: ${ucropError?.message}")
         }
       }
@@ -214,7 +207,7 @@ fun rememberImageSourceActions(
   ) {
     if (isRemoteUri(sourceUri)) {
       deleteTemporaryImageUri(context, destUri)
-      pendingImport.value = null
+      pendingOutputUri.value = null
       Log.w("ImageCrop", "Remote image crop is unsupported: $sourceUri")
       Toast.makeText(context, context.getString(R.string.image_no_crop_remote), Toast.LENGTH_SHORT).show()
       return
@@ -235,7 +228,7 @@ fun rememberImageSourceActions(
       pendingSharedImage.collect { uri ->
         onSharedImage()
         val cropOutputUri = createTemporaryImageUri(context, "cropped_image")
-        pendingImport.value = PendingImageImport(sourceUri = null, cropOutputUri = cropOutputUri)
+        pendingOutputUri.value = cropOutputUri
         Log.d("SharedImage", "Launching crop for shared URI: $uri")
         launchCrop(uri, cropOutputUri)
       }
@@ -246,7 +239,7 @@ fun rememberImageSourceActions(
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
       if (uri != null) {
         val cropOutputUri = createTemporaryImageUri(context, "cropped_image")
-        pendingImport.value = PendingImageImport(sourceUri = null, cropOutputUri = cropOutputUri)
+        pendingOutputUri.value = cropOutputUri
         Log.d("PhotoPicker", "Selected URI: $uri")
         launchCrop(uri, cropOutputUri)
       } else {
@@ -260,7 +253,7 @@ fun rememberImageSourceActions(
         val imageUri = result.data?.data
         if (imageUri != null) {
           val cropOutputUri = createTemporaryImageUri(context, "cropped_image")
-          pendingImport.value = PendingImageImport(sourceUri = null, cropOutputUri = cropOutputUri)
+          pendingOutputUri.value = cropOutputUri
           Log.d("Gallery", "Selected URI: $imageUri")
           launchCrop(imageUri, cropOutputUri)
         } else {
@@ -275,7 +268,7 @@ fun rememberImageSourceActions(
         Log.d("FilePicker", "Selected URI: $uri")
         if (isImageUri(context, uri)) {
           val cropOutputUri = createTemporaryImageUri(context, "cropped_image")
-          pendingImport.value = PendingImageImport(sourceUri = null, cropOutputUri = cropOutputUri)
+          pendingOutputUri.value = cropOutputUri
           launchCrop(uri, cropOutputUri)
         } else {
           scope.launch {
