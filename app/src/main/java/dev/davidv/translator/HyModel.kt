@@ -2,6 +2,8 @@ package dev.davidv.translator
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.Process
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -18,40 +20,109 @@ enum class HyModel(
   val bytes: Long,
 ) {
   Compact("compact", R.string.hy_compact, R.string.hy_compact_desc, 600535168L),
+  Vox("vox", R.string.hy_vox, R.string.hy_vox_desc, 362850848L),
   Light("light", R.string.hy_light, R.string.hy_light_desc, 951023200L),
   Balanced("balanced", R.string.hy_balanced, R.string.hy_balanced_desc, 1348432160L),
-  Quality("quality", R.string.hy_quality, R.string.hy_quality_desc, 1908528448L),
+  Quality("quality", R.string.hy_quality, R.string.hy_quality_desc, 1908528448L);
+
+  val supported: Boolean get() = this != Vox ||
+    (Build.VERSION.SDK_INT >= 28 && Process.is64Bit() && Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a")
+
+  fun supports(code: String): Boolean =
+    if (this == Vox) uniffi.bindings.voxSupportsLanguage(code) else uniffi.bindings.hySupportsLanguage(code)
+
+  fun file(base: File) = File(base, "hy-mt3/$key.gguf")
+
+  companion object {
+    fun active(base: File): HyModel? {
+      val key = runCatching { File(base, "hy-mt3/active").readText() }.getOrNull()
+      return entries.firstOrNull { it.key == key && it.file(base).length() == it.bytes }
+    }
+  }
 }
 
 internal class HyModelStore(private val context: Context, private val base: File) {
   private val dir = File(base, "hy-mt3")
-  private fun HyModel.file() = File(dir, "$key.gguf")
   private val manifest by lazy {
     context.assets.open("hy_models.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
   }
   private val HyModel.entry get() = manifest.getJSONObject(key)
   private val HyModel.sha256 get() = entry.getString("sha256")
-  private fun HyModel.part() = File(dir, "$sha256.part")
+  private fun HyModel.part() = File(dir, if (this == HyModel.Vox) "vox.part" else "$sha256.part")
+  val voxPage: String get() = HyModel.Vox.entry.getString("page")
+  val bundledVox: Boolean get() = runCatching {
+    context.assets.open("vox.gguf").close()
+    true
+  }.getOrDefault(false)
 
-  fun active(): HyModel? {
-    val key = runCatching { File(dir, "active").readText() }.getOrNull()
-    return HyModel.entries.firstOrNull { it.key == key && it.file().length() == it.bytes }
-  }
+  fun installed(model: HyModel) = model.file(base).length() == model.bytes
 
   fun remaining(model: HyModel): Long =
-    if (model.file().length() == model.bytes) 0L else model.bytes - model.part().length().coerceIn(0L, model.bytes)
+    if (installed(model)) 0L else model.bytes - model.part().length().coerceIn(0L, model.bytes)
 
-  suspend fun install(model: HyModel, progress: (Long) -> Unit) {
-    check(Process.is64Bit()) { context.getString(R.string.hy_unsupported) }
+  suspend fun install(model: HyModel, importUri: Uri?, progress: (Long) -> Unit) {
+    check(Process.is64Bit() && model.supported) { context.getString(R.string.hy_unsupported) }
     check(model.entry.getLong("sizeBytes") == model.bytes)
-    if (active() == model) return
+    if (HyModel.active(base) == model) return
     dir.mkdirs()
-    val part = model.part()
-    // A process may have stopped after renaming a verified file but before activation.
-    if (!part.exists() && model.file().length() == model.bytes) model.file().renameTo(part)
-    if (part.length() > model.bytes) part.delete()
-    if (part.length() < model.bytes) transfer(model, part, progress)
-    progress(part.length())
+    if (!installed(model)) {
+      val part = model.part()
+      if (model == HyModel.Vox) {
+        if (bundledVox) {
+          context.assets.open("vox.gguf").use { input ->
+            part.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
+          }
+        } else {
+          importVox(checkNotNull(importUri) { context.getString(R.string.hy_import) }, part, progress)
+        }
+      } else {
+        if (part.length() > model.bytes) part.delete()
+        if (part.length() < model.bytes) transfer(model, part, progress)
+      }
+      progress(part.length())
+      verify(model, part)
+      currentCoroutineContext().ensureActive()
+      check(part.renameTo(model.file(base))) { context.getString(R.string.hy_incomplete) }
+    } else {
+      progress(model.bytes)
+    }
+    currentCoroutineContext().ensureActive()
+    val manager = checkNotNull(context.getSystemService(ActivityManager::class.java))
+    val info = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+    uniffi.bindings.releaseHyModel(manager.isLowRamDevice || info.lowMemory || info.totalMem < 5_000_000_000L)
+    check(uniffi.bindings.activateHyModel(base.absolutePath, model.key)) { context.getString(R.string.hy_load_failed) }
+    runCatching { cleanLegacyFiles() }
+  }
+
+  private suspend fun importVox(uri: Uri, part: File, progress: (Long) -> Unit) {
+    val size = HyModel.Vox.bytes
+    try {
+      checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+        part.outputStream().use { out ->
+          var done = 0L
+          var last = 0L
+          val buffer = ByteArray(256 * 1024)
+          while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n < 0) break
+            done += n
+            check(done <= size) { context.getString(R.string.hy_wrong_file) }
+            out.write(buffer, 0, n)
+            if (done - last >= 4 * 1024 * 1024) {
+              progress(done)
+              last = done
+            }
+          }
+          check(done == size) { context.getString(R.string.hy_wrong_file) }
+        }
+      }
+    } finally {
+      if (part.length() != size) part.delete()
+    }
+  }
+
+  private suspend fun verify(model: HyModel, part: File) {
     check(part.length() == model.bytes) { context.getString(R.string.hy_incomplete) }
     val digest = MessageDigest.getInstance("SHA-256")
     part.inputStream().use { input ->
@@ -63,23 +134,18 @@ internal class HyModelStore(private val context: Context, private val base: File
         digest.update(buf, 0, n)
       }
     }
-    if (digest.digest().joinToString("") { "%02x".format(it) } != model.sha256) {
+    val hash = digest.digest().joinToString("") { "%02x".format(it) }
+    val matches = if (model == HyModel.Vox) {
+      // The public HF tree pins the Git blob ID of the LFS pointer, not the gated file hash.
+      val pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:$hash\nsize ${model.bytes}\n"
+      val blob = "blob ${pointer.length}\u0000$pointer".toByteArray()
+      MessageDigest.getInstance("SHA-1").digest(blob).joinToString("") { "%02x".format(it) } ==
+        model.entry.getString("lfsPointerOid")
+    } else hash == model.sha256
+    if (!matches) {
       part.delete()
-      error(context.getString(R.string.hy_corrupt))
+      error(context.getString(if (model == HyModel.Vox) R.string.hy_wrong_file else R.string.hy_corrupt))
     }
-    currentCoroutineContext().ensureActive()
-    val manager = checkNotNull(context.getSystemService(ActivityManager::class.java))
-    val info = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
-    uniffi.bindings.releaseHyModel(manager.isLowRamDevice || info.lowMemory || info.totalMem < 5_000_000_000L)
-    currentCoroutineContext().ensureActive()
-    check(part.renameTo(model.file())) { context.getString(R.string.hy_incomplete) }
-    if (!uniffi.bindings.activateHyModel(base.absolutePath, model.key)) {
-      model.file().renameTo(part)
-      error(context.getString(R.string.hy_load_failed))
-    }
-    HyModel.entries.filterNot { it == model }.forEach { it.file().delete(); it.part().delete() }
-    // Only reclaim known, unshared legacy files after successful activation.
-    runCatching { cleanLegacyFiles() }
   }
 
   private fun cleanLegacyFiles() {
@@ -95,9 +161,13 @@ internal class HyModelStore(private val context: Context, private val base: File
     if (complete) marker.createNewFile()
   }
 
-  fun uninstall() {
-    check(uniffi.bindings.activateHyModel(base.absolutePath, "")) { context.getString(R.string.hy_remove_failed) }
-    HyModel.entries.forEach { it.file().delete(); it.part().delete() }
+  fun uninstall(model: HyModel) {
+    if (HyModel.active(base) == model) {
+      check(uniffi.bindings.activateHyModel(base.absolutePath, "")) { context.getString(R.string.hy_remove_failed) }
+    }
+    val file = model.file(base)
+    check(!file.exists() || file.delete()) { context.getString(R.string.hy_remove_failed) }
+    model.part().delete()
   }
 
   private suspend fun transfer(model: HyModel, part: File, progress: (Long) -> Unit) {

@@ -1,6 +1,16 @@
 # Offline setup
 
-The Android app downloads one shared Hy-MT3 model and optional language resources. To prepare these files on a different computer, install Python 3.11 or later and put `aria2c` on your PATH. Run from this checkout.
+The app keeps installed translation models when switching. Choose a model in language management to activate it or remove just that model. Only one model runs at a time. Switching between installed models needs no network connection.
+
+## VoxNexus
+
+On ARM64 devices with Android 9 or later, select VoxNexus. Sign in on the [official model page](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF), review the terms and obtain `VoxNexus-MT-0.6B-Q4_0.gguf` (362,850,848 bytes). Use **Import model** to select the file. The app copies it into local storage, verifies it against the published Git LFS pointer and runs a test translation before activating it. The APK includes the [inference library](https://github.com/VoxNexusAI/voxnexus-mt.cpp/releases/tag/v0.1.3). Model weights are supplied separately.
+
+VoxNexus supports [33 languages and scripts](app/src/main/bindings/hy/vox_languages.json), including Chinese, English and Indonesian. Switch back to Hy-MT3 for additional languages and alternative translations.
+
+## Hy-MT3 and optional language resources
+
+To prepare these files on a different computer, install Python 3.11 or later and put `aria2c` on your PATH. Run from this checkout.
 
 ```sh
 python download_offline.py zh en id --all --model compact --dry-run

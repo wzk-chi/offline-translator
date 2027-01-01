@@ -253,7 +253,8 @@ class TranslationSession(
       var lastAvailability = languageStateManager.languageState.value
       languageStateManager.languageState.collect { availability ->
         val previous = _selection.value
-        val relevantChange = previous is MainSelection.Ready &&
+        val modelChanged = lastAvailability.activeModel != availability.activeModel
+        val relevantChange = modelChanged || previous is MainSelection.Ready &&
           listOfNotNull(previous.source, previous.target, _textIssue.value?.missing, detection.value?.language).any {
             lastAvailability.translationFiles(it) != availability.translationFiles(it) ||
               (_input.value is MainInput.Image && _textIssue.value?.missing == it &&
@@ -269,7 +270,7 @@ class TranslationSession(
         lastAvailability = availability
         // Preserve selected targets while a model is being installed.
         val next =
-          if (previous is MainSelection.Ready && availability.hasLanguages &&
+          if (!modelChanged && previous is MainSelection.Ready && availability.hasLanguages &&
             previous.targets.tabs.all { availability.availabilityFor(it) != null } &&
             availability.availabilityFor(previous.source) != null
           ) previous else selectionRules(availability).reconciled(previous)

@@ -60,3 +60,8 @@ pub fn release_hy_model(low_memory: bool) {
 pub fn hy_supports_language(code: String) -> bool {
     translator::catalog::LanguageCatalog::target_name(&code).is_some()
 }
+
+#[uniffi::export]
+pub fn vox_supports_language(code: String) -> bool {
+    translator::catalog::LanguageCatalog::vox_code(&code).is_some()
+}

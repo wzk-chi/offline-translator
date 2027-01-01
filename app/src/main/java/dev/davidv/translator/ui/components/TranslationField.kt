@@ -173,7 +173,7 @@ fun TranslationField(
         }
 
         if (flippedHint == null) {
-          if (text.source.isNotBlank() || text.alternatives.isNotEmpty()) {
+          if (onToggleAlternativesMode != null && (text.source.isNotBlank() || text.alternatives.isNotEmpty())) {
             ToolIconButton(
               iconRes = R.drawable.alt_route,
               contentDescription =
@@ -187,7 +187,7 @@ fun TranslationField(
                   },
                 ),
               active = tapMode == OutputTapMode.Alternatives,
-              onClick = onToggleAlternativesMode ?: {},
+              onClick = onToggleAlternativesMode,
             )
           }
 

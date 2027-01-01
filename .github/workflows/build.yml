@@ -4,6 +4,11 @@ name: Build Android App
 on:
   workflow_dispatch:
     inputs:
+      bundled_vox:
+        description: 'Include VoxNexus model in APK'
+        required: true
+        default: false
+        type: boolean
       build_type:
         description: 'Build variant'
         required: true
@@ -147,6 +152,12 @@ jobs:
         fi
         python3 -B tools/check_hy.py
         bash app/src/main/bindings/hy/prepare.sh
+
+    - name: Prepare bundled VoxNexus model
+      if: inputs.bundled_vox && matrix.abi == 'arm64-v8a' && (inputs.abi == 'all' || matrix.abi == inputs.abi)
+      env:
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      run: bash tools/bundle_vox.sh
 
     - name: Build ${{ matrix.label }} (${{ inputs.build_type }})
       if: inputs.abi == 'all' || matrix.abi == inputs.abi

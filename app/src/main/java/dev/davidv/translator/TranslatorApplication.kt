@@ -118,6 +118,15 @@ class TranslatorApplication : Application() {
     settingsManager = SettingsManager(this)
     filePathManager = FilePathManager(this, settingsManager.settings)
     catalogRepository = CatalogRepository.open(this, filePathManager)
+    val modelStore = HyModelStore(this, filePathManager.currentBaseDir())
+    if (modelStore.bundledVox && HyModel.active(filePathManager.currentBaseDir()) == null && HyModel.Vox.supported) {
+      appScope.launch(Dispatchers.IO) {
+        runCatching {
+          modelStore.install(HyModel.Vox, null) {}
+          catalogRepository.refresh()
+        }.onFailure { Log.e("TranslatorApplication", "Bundled model installation failed", it) }
+      }
+    }
     val memory = checkNotNull(getSystemService(android.app.ActivityManager::class.java))
     val info = android.app.ActivityManager.MemoryInfo().also { memory.getMemoryInfo(it) }
     lowMemoryDevice = memory.isLowRamDevice || info.totalMem < 5_000_000_000L

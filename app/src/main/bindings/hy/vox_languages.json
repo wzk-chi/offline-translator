@@ -1,0 +1,11 @@
+{
+  "zh": "zho_Hans", "zh_hant": "zho_Hant", "en": "eng_Latn", "id": "ind_Latn",
+  "hi": "hin_Deva", "es": "spa_Latn", "ar": "arb_Arab", "fr": "fra_Latn",
+  "bn": "ben_Beng", "pt": "por_Latn", "ur": "urd_Arab", "ru": "rus_Cyrl",
+  "de": "deu_Latn", "ja": "jpn_Jpan", "mr": "mar_Deva", "vi": "vie_Latn",
+  "te": "tel_Telu", "tr": "tur_Latn", "tl": "tgl_Latn", "ta": "tam_Taml",
+  "fa": "pes_Arab", "ko": "kor_Hang", "th": "tha_Thai", "it": "ita_Latn",
+  "gu": "guj_Gujr", "pl": "pol_Latn", "my": "mya_Mymr", "uk": "ukr_Cyrl",
+  "ms": "zsm_Latn", "nl": "nld_Latn", "km": "khm_Khmr", "cs": "ces_Latn",
+  "he": "heb_Hebr"
+}

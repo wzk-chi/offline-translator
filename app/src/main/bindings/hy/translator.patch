@@ -24,7 +24,7 @@
      }
  
      pub fn pack_size_bytes(&self, pack_id: &str) -> u64 {
-@@ -797,11 +796,14 @@
+@@ -797,11 +796,20 @@
      }
  
      pub fn can_swap_languages(&self, from_code: &LanguageCode, to_code: &LanguageCode) -> bool {
@@ -41,10 +41,16 @@
 +        static NAMES: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
 +        NAMES.get_or_init(|| serde_json::from_str(include_str!("hy_languages.json")).unwrap())
 +            .get(code).map(String::as_str)
++    }
++
++    pub fn vox_code(code: &str) -> Option<&'static str> {
++        static CODES: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
++        CODES.get_or_init(|| serde_json::from_str(include_str!("vox_languages.json")).unwrap())
++            .get(code).map(String::as_str)
      }
  
      pub(crate) fn root_pack_ids_for_feature(
-@@ -818,13 +820,6 @@
+@@ -818,13 +826,6 @@
      pub(crate) fn core_pack_ids_for_language(&self, language_code: &str) -> HashSet<String> {
          let language_code = LanguageCode::from(language_code);
          let mut pack_ids = HashSet::new();
@@ -60,26 +66,28 @@
                  .iter()
 --- a/crates/translator-core/src/catalog_planner.rs
 +++ b/crates/translator-core/src/catalog_planner.rs
-@@ -317,9 +317,25 @@
+@@ -317,9 +317,27 @@
          let _ = resolver.status(pack_id);
      }
  
 +    let model_dir = std::path::Path::new(&base_dir).join("hy-mt3");
-+    let ready = std::fs::read_to_string(model_dir.join("active")).is_ok_and(|tier| {
-+        let size = match tier.as_str() {
-+            "compact" => 600535168,
-+            "light" => 951023200,
-+            "balanced" => 1348432160,
-+            "quality" => 1908528448,
-+            _ => return false,
-+        };
-+        model_dir.join(format!("{tier}.gguf")).metadata().is_ok_and(|m| m.len() == size)
-+    });
++    let active = std::fs::read_to_string(model_dir.join("active")).unwrap_or_default();
++    let size = match active.as_str() {
++        "vox" => 362850848,
++        "compact" => 600535168,
++        "light" => 951023200,
++        "balanced" => 1348432160,
++        "quality" => 1908528448,
++        _ => 0,
++    };
++    let ready = size > 0 && model_dir.join(format!("{active}.gguf"))
++        .metadata().is_ok_and(|m| m.len() == size);
      let availability_by_code = compute_language_availability(&catalog, &mut resolver)
          .into_iter()
 -        .map(|(language, availability)| (language.code, availability))
 +        .map(|(language, mut availability)| {
-+            let enabled = ready && LanguageCatalog::target_name(&language.code).is_some();
++            let enabled = ready && LanguageCatalog::target_name(&language.code).is_some()
++                && (active != "vox" || LanguageCatalog::vox_code(&language.code).is_some());
 +            availability.has_from_english = enabled;
 +            availability.has_to_english = enabled;
 +            (language.code, availability)
@@ -87,7 +95,7 @@
          .collect::<HashMap<_, _>>();
  
      let pack_statuses = pack_ids
-@@ -796,22 +811,8 @@
+@@ -796,22 +814,8 @@
          return true;
      }
  
@@ -112,7 +120,7 @@
  }
  
  pub(crate) fn installed_tts_pack_id_for_language<C>(
-@@ -850,10 +851,9 @@
+@@ -850,10 +854,9 @@
              .asr
              .as_ref()
              .is_some_and(|asr| resolver.is_installed(&asr.pack_id));
@@ -126,7 +134,7 @@
                  ocr_files: any_ocr_installed,
                  dictionary_files: dictionary_pack_id
                      .as_deref()
-@@ -865,29 +865,6 @@
+@@ -865,29 +868,6 @@
                  )
                  .is_some(),
                  asr_files,
@@ -339,7 +347,7 @@
      }
  
      pub fn translate_texts(
-@@ -484,185 +399,44 @@
+@@ -484,185 +399,46 @@
  }
  
  #[derive(Debug, Clone, PartialEq, Eq)]
@@ -400,6 +408,7 @@
 -    format!("{from_code}-{to_code}")
 +    pub base: String,
 +    pub target: String,
++    pub vox: Option<(&'static str, &'static str)>,
  }
  
  pub fn resolve_translation_plan_in_snapshot(
@@ -438,8 +447,9 @@
 -    Some(TranslationPlan { steps })
 +    LanguageCatalog::target_name(from_code)?;
 +    let target = LanguageCatalog::target_name(to_code)?;
++    let vox = LanguageCatalog::vox_code(from_code).zip(LanguageCatalog::vox_code(to_code));
 +    snapshot.can_translate(&LanguageCode::from(from_code), &LanguageCode::from(to_code))
-+        .then(|| TranslationPlan { base: snapshot.base_dir.clone(), target: target.to_owned() })
++        .then(|| TranslationPlan { base: snapshot.base_dir.clone(), target: target.to_owned(), vox })
  }
  
  pub fn execute_translation_plan(
@@ -546,7 +556,7 @@
  #[cfg(feature = "html")]
  pub fn translate_html_via_dom(
      engine: &mut BergamotEngine,
-@@ -683,23 +457,8 @@
+@@ -683,23 +459,8 @@
      Err("HTML translation requires the `html` feature".to_string())
  }
  

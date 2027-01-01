@@ -1,9 +1,9 @@
 <resources>
-    <string name="hy_compact">Compact</string>
-    <string name="hy_compact_desc">Smallest download. Some translations may be less accurate.</string>
-    <string name="hy_light">Light</string>
-    <string name="hy_balanced">Balanced</string>
-    <string name="hy_quality">High precision</string>
+    <string name="hy_compact">Hy-MT3 Compact</string>
+    <string name="hy_compact_desc">Saves space. Some translations may be less accurate.</string>
+    <string name="hy_light">Hy-MT3 Light</string>
+    <string name="hy_balanced">Hy-MT3 Balanced</string>
+    <string name="hy_quality">Hy-MT3 High precision</string>
     <string name="hy_light_desc">Uses less storage and memory.</string>
     <string name="hy_balanced_desc">For everyday translation.</string>
     <string name="hy_quality_desc">Higher precision, requires more storage.</string>
@@ -24,10 +24,10 @@
     <string name="hy_choose">Choose a translation model</string>
     <string name="hy_change">Change model</string>
     <string name="hy_remove">Remove model</string>
-    <string name="hy_remove_confirm">Translation will stop until you install a model. Your history, dictionaries, and voice files will stay on this device.</string>
-    <string name="hy_keep">Allow %1$s of extra space. Your current model stays available until the new one is ready.</string>
+    <string name="hy_remove_confirm">Remove %1$s only? If it is active, choose another model afterwards. Other models and language files will stay on this device.</string>
+    <string name="hy_keep">Allow %1$s of extra space. You can switch back to the previous model at any time.</string>
     <string name="hy_download">Download</string>
-    <string name="hy_intro">One download for all languages. Choose the languages you use most in the next step.</string>
+    <string name="hy_intro">Choose an offline model, then your languages. Switch between installed models at any time.</string>
     <string name="hy_languages">Choose languages</string>
     <string name="hy_back">Back</string>
     <string name="hy_text_only">Text translation only</string>
@@ -43,4 +43,13 @@
     <string name="hy_no_alternative">No different translation was found.</string>
     <string name="hy_use">Use this translation</string>
     <string name="hy_resource_update">Language resources can be updated.</string>
+    <string name="hy_vox">VoxNexus</string>
+    <string name="hy_vox_desc">33 languages and scripts including Chinese, English and Indonesian</string>
+    <string name="hy_get_vox">Sign in on the model page, accept the terms and download VoxNexus-MT-0.6B-Q4_0.gguf. Return here to import it once.</string>
+    <string name="hy_official">Open official download page</string>
+    <string name="hy_import">Import model</string>
+    <string name="hy_wrong_file">Select the official VoxNexus-MT-0.6B-Q4_0.gguf file.</string>
+    <string name="hy_active">Active</string>
+    <string name="hy_installed">Installed</string>
+    <string name="hy_switch">Switch</string>
 </resources>

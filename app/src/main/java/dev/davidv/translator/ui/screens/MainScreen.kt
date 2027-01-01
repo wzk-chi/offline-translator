@@ -87,6 +87,7 @@ import dev.davidv.translator.InputSplit
 import dev.davidv.translator.LangAvailability
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityEntry
+import dev.davidv.translator.HyModel
 import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadata
 import dev.davidv.translator.LaunchMode
@@ -729,7 +730,7 @@ fun MainScreen(
                   highlightRange =
                     alternativesTarget?.let { it.wordBegin until it.wordEnd },
                   tapMode = outputTapMode,
-                  onToggleAlternativesMode = {
+                  onToggleAlternativesMode = if (languageState.activeModel == HyModel.Vox) null else ({
                     if (hasAnyAlternatives) {
                       outputTapMode = if (outputTapMode == OutputTapMode.Alternatives) OutputTapMode.None else OutputTapMode.Alternatives
                     } else {
@@ -737,7 +738,7 @@ fun MainScreen(
                       previewSentence = true
                     }
                     alternativesTarget = null
-                  },
+                  }),
                   onToggleDictionaryMode = {
                     outputTapMode =
                       if (outputTapMode == OutputTapMode.Dictionary) {

@@ -94,9 +94,11 @@ sealed interface DownloadRequest {
   }
 
   data class Model(
-    val tier: HyModel?,
+    val tier: HyModel,
     val pair: MainLanguagePair? = null,
     val extras: List<DownloadRequest> = emptyList(),
+    val remove: Boolean = false,
+    val importUri: android.net.Uri? = null,
   ) : DownloadRequest {
     override val id: DownloadId get() = DownloadId.Model
   }

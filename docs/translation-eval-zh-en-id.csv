@@ -1,0 +1,13 @@
+case_id,zh,en,id,check_zh
+01,"这个东西多少钱？","How much is this?","Ini berapa harganya?","问单件价格"
+02,"两件一共五万印尼盾，不是每件五万。","It's 50,000 rupiah for both, not 50,000 each.","Dua-duanya total Rp50.000, bukan Rp50.000 per buah.","两件合计五万印尼盾，不能变成单价"
+03,"我还没付款，请先别发货。","I haven't paid yet. Please don't ship it yet.","Saya belum bayar. Tolong jangan dikirim dulu.","未付款，暂缓发货，两句都要保留"
+04,"明天下午三点半在东门见。","Meet me at the east gate tomorrow at 3:30 p.m.","Besok kita ketemu di gerbang timur jam setengah empat sore.","明天东门，下午15时30分，注意印尼语半点表达"
+05,"我不吃辣，酱请另外放。","I don't eat spicy food. Please serve the sauce on the side.","Saya nggak makan pedas. Tolong pisahkan sausnya.","不吃辣，酱分开放，不是不要酱"
+06,"你到了就给我发消息，不用打电话。","Text me when you arrive. No need to call.","Kalau sudah sampai, kabari saya lewat chat saja. Nggak usah telepon.","到达后发消息，无需打电话"
+07,"去机场还要多久？","How much longer will it take to get to the airport?","Berapa lama lagi sampai di bandara?","问剩余时长，不是距离"
+08,"能便宜一点吗？我想买三个。","Could you lower the price a little? I'd like to buy three.","Bisa kurang sedikit? Saya mau beli tiga.","口语议价，数量三"
+09,"请把包裹送到B栋12楼1203室。","Please deliver the parcel to room 1203 on the 12th floor of building B.","Tolong antar paketnya ke gedung B, lantai 12, kamar 1203.","楼栋、楼层、房号不能对调"
+10,"如果今天下雨，我们就改到后天。","If it rains today, we'll reschedule for the day after tomorrow.","Kalau hari ini hujan, kita jadwal ulang untuk lusa.","有条件才改期，后天"
+11,"只退蓝色的那件，黑色的我留下。","I'm only returning the blue one. I'm keeping the black one.","Saya cuma mengembalikan yang biru. Yang hitam saya simpan.","退蓝留黑，不能颠倒"
+12,"这里可以扫码付款吗？","Can I pay by scanning a QR code here?","Di sini bisa bayar dengan memindai kode QR?","询问扫码付款，不是现金"

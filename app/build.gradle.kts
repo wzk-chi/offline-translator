@@ -30,8 +30,12 @@ android {
   sourceSets {
     getByName("main") {
       java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
+      jniLibs.srcDir("src/main/bindings/hy/upstream/vox-jni")
+      assets.srcDir("src/main/bindings/hy/upstream/vox-assets")
     }
   }
+  // VoxNexus discovers CPU-specific modules next to its shared library on disk.
+  packaging { jniLibs { useLegacyPackaging = true } }
   defaultConfig {
     applicationId = "com.wzk.translator"
     minSdk = 23

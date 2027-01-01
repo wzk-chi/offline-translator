@@ -1,9 +1,9 @@
 <resources>
-    <string name="hy_compact">精简</string>
-    <string name="hy_compact_desc">占用空间最少，部分译文准确度可能降低</string>
-    <string name="hy_light">轻量</string>
-    <string name="hy_balanced">均衡</string>
-    <string name="hy_quality">高精度</string>
+    <string name="hy_compact">Hy-MT3 精简</string>
+    <string name="hy_compact_desc">节省空间，部分译文准确度可能降低</string>
+    <string name="hy_light">Hy-MT3 轻量</string>
+    <string name="hy_balanced">Hy-MT3 均衡</string>
+    <string name="hy_quality">Hy-MT3 高精度</string>
     <string name="hy_light_desc">占用更少空间，适合配置较低的手机</string>
     <string name="hy_balanced_desc">兼顾速度与翻译质量</string>
     <string name="hy_quality_desc">保留更高精度，占用更多空间</string>
@@ -24,10 +24,10 @@
     <string name="hy_choose">选择翻译模型</string>
     <string name="hy_change">更换模型</string>
     <string name="hy_remove">移除模型</string>
-    <string name="hy_remove_confirm">移除后需重新下载才能翻译。历史、词典、发音和听写资源会保留。</string>
-    <string name="hy_keep">需额外预留 %1$s，下载期间原模型仍可使用。</string>
+    <string name="hy_remove_confirm">仅移除“%1$s”。如正在使用，移除后需另选模型。其他模型和语言资源会保留。</string>
+    <string name="hy_keep">需额外预留 %1$s。切换后保留原模型，可随时切回。</string>
     <string name="hy_download">下载</string>
-    <string name="hy_intro">所有语言共用一个翻译模型，下载一次即可离线翻译。下一步选择常用语言。</string>
+    <string name="hy_intro">选择一个离线翻译模型，再选择常用语言。已安装的模型可以随时切换。</string>
     <string name="hy_languages">选择常用语言</string>
     <string name="hy_back">上一步</string>
     <string name="hy_text_only">仅文字翻译</string>
@@ -43,4 +43,13 @@
     <string name="hy_no_alternative">暂时没有不同的译法。</string>
     <string name="hy_use">使用此译文</string>
     <string name="hy_resource_update">语言资源有更新。</string>
+    <string name="hy_vox">VoxNexus</string>
+    <string name="hy_vox_desc">支持中文、英语、印尼语等 33 种语言及文字变体</string>
+    <string name="hy_get_vox">在官方页面登录并同意条款，下载 VoxNexus-MT-0.6B-Q4_0.gguf，回到这里导入一次即可。</string>
+    <string name="hy_official">前往官方下载页</string>
+    <string name="hy_import">导入模型</string>
+    <string name="hy_wrong_file">文件不匹配，请选择官方 VoxNexus-MT-0.6B-Q4_0.gguf</string>
+    <string name="hy_active">使用中</string>
+    <string name="hy_installed">已安装</string>
+    <string name="hy_switch">切换</string>
 </resources>

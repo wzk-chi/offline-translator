@@ -24,17 +24,23 @@ def read(path):
 
 def check_models():
     models = json.loads(read(ASSETS / "hy_models.json"))
-    assert list(models) == ["compact", "light", "balanced", "quality"]
+    assert list(models) == ["vox", "compact", "light", "balanced", "quality"]
     assert models["compact"]["url"].endswith("/Hy-MT3-1.8B-2bit.gguf")
     assert "q2_0c.patch" in read(HY / "prepare.sh")
     assert "GGML_TYPE_Q2_0C   = 45" in read(HY / "q2_0c.patch")
     for key, spec in models.items():
         assert f'"{key}" =>' in read(HY / "engine.rs")
-        assert re.fullmatch(r"https://huggingface.co/[^/]+/Hy-MT3-1[.]8B(?:-2bit)?-GGUF/resolve/[a-f0-9]{40}/[^/]+\.gguf", spec["url"])
-        assert re.fullmatch(r"[a-f0-9]{64}", spec["sha256"])
+        if key == "vox":
+            assert "url" not in spec and spec["page"].endswith("/VoxNexus-MT-0.6B-GGUF")
+            assert re.fullmatch(r"[a-f0-9]{40}", spec["lfsPointerOid"])
+            assert "libvoxnexus-mt.so" in read(HY / "vox.cpp")
+            assert "libggml-cpu-*.so" in read(HY / "prepare.sh")
+        else:
+            assert re.fullmatch(r"https://huggingface.co/[^/]+/Hy-MT3-1[.]8B(?:-2bit)?-GGUF/resolve/[a-f0-9]{40}/[^/]+\.gguf", spec["url"])
+            assert re.fullmatch(r"[a-f0-9]{64}", spec["sha256"])
         assert f'"{key}" => {spec["sizeBytes"]},' in read(HY / "translator.patch")
         assert re.search(f'"{key}", .*{spec["sizeBytes"]}L', read(APP / "HyModel.kt"))
-    assert len({model["sha256"] for model in models.values()}) == len(models)
+    assert len({model["sha256"] for model in models.values() if "sha256" in model}) == 4
     assert 'app/src/main/bindings/hy/prepare.sh' in read(ROOT / ".github/workflows/build.yml")
     assert 'path = "hy/upstream/translator"' in read(NATIVE / "Cargo.toml")
     assert "index_v8.json" in read(APP / "CatalogRepository.kt")
@@ -55,6 +61,9 @@ def check_languages():
     prompts = json.loads(read(HY / "languages.json"))
     assert len(prompts) == 102 and prompts.keys() <= languages.keys()
     assert {"zh", "zh_hant", "id", "en"} <= prompts.keys()
+    vox = json.loads(read(HY / "vox_languages.json"))
+    assert len(vox) == len(set(vox.values())) == 33 and vox.keys() <= prompts.keys()
+    assert [vox[k] for k in ("zh", "zh_hant", "en", "id")] == ["zho_Hans", "zho_Hant", "eng_Latn", "ind_Latn"]
     assert not {"bs", "no"}.intersection(prompts)
     retired = set(read(ASSETS / "legacy_translation_files.txt").splitlines())
     assert retired and all(path.startswith("bin/") and ".." not in path for path in retired)
@@ -89,4 +98,4 @@ if __name__ == "__main__":
     check_models()
     check_languages()
     check_labels()
-    print("Hy-MT3 manifest, language coverage, shared resources, migration and UI strings OK")
+    print("Hy-MT3 and VoxNexus manifests, language coverage, shared resources, migration and UI strings OK")

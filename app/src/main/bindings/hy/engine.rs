@@ -1,10 +1,14 @@
-//! Shared offline Hy-MT3 inference for every TranslatorSession.
+//! Shared offline Hy-MT3 and VoxNexus inference for every TranslatorSession.
 use std::ffi::{CString, c_char, c_void};
 use std::path::Path;
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 use crate::translate::{TranslationPlan, TranslationWithAlignment};
 
 unsafe extern "C" {
+    fn vox_load(path: *const c_char, threads: i32) -> bool;
+    fn vox_release();
+    fn vox_generate(text: *const c_char, source: *const c_char, target: *const c_char, out: *mut u8,
+                    capacity: i32, cancelled: extern "C" fn(*mut c_void) -> bool, flag: *mut c_void) -> i32;
     fn hy_load(path: *const c_char, context: i32, threads: i32) -> bool;
     fn hy_release();
     fn hy_generate(prompt: *const c_char, prefix: *const c_char, out: *mut u8, capacity: i32,
@@ -39,17 +43,23 @@ extern "C" fn cancelled(data: *mut c_void) -> bool {
 }
 
 fn load(dir: &Path, tier: &str) -> Result<(), String> {
+    let reduced = LOW_MEMORY.load(Ordering::Relaxed);
+    let path = CString::new(dir.join(format!("{tier}.gguf")).as_os_str().as_encoded_bytes())
+        .map_err(|e| e.to_string())?;
     let (size, threads) = match tier {
+        "vox" => {
+            unsafe { hy_release() };
+            return unsafe { vox_load(path.as_ptr(), if reduced { 2 } else { 3 }) }
+                .then_some(()).ok_or_else(|| "Unable to load VoxNexus".to_owned());
+        }
         "compact" => (1536, 3),
         "light" => (1024, 2),
         "balanced" => (2048, 3),
         "quality" => (4096, 4),
         _ => return Err("Unknown translation profile".into()),
     };
-    let path = CString::new(dir.join(format!("{tier}.gguf")).as_os_str().as_encoded_bytes())
-        .map_err(|e| e.to_string())?;
-    let reduced = LOW_MEMORY.load(Ordering::Relaxed);
     let loaded = unsafe {
+        vox_release();
         (!reduced && size > 1024 && hy_load(path.as_ptr(), size, threads))
             || hy_load(path.as_ptr(), 1024, 2)
     };
@@ -63,7 +73,7 @@ fn load(dir: &Path, tier: &str) -> Result<(), String> {
 pub fn release(low_memory: bool) {
     LOW_MEMORY.store(low_memory, Ordering::Relaxed);
     if let Ok(_guard) = INFERENCE.try_lock() {
-        unsafe { hy_release() };
+        unsafe { hy_release(); vox_release(); }
     }
 }
 
@@ -73,31 +83,48 @@ pub fn activate(base: &str, tier: &str) -> bool {
     let _guard = INFERENCE.lock().unwrap();
     let dir = Path::new(base).join("hy-mt3");
     let active = dir.join("active");
-    unsafe { hy_release() };
+    unsafe { hy_release(); vox_release(); }
     if tier.is_empty() {
         return !active.exists() || std::fs::remove_file(active).is_ok();
     }
     let tmp = dir.join("active.tmp");
+    let route = if tier == "vox" { Route::Vox("zho_Hans", "eng_Latn") } else { Route::Hy("英语") };
     let ok = load(&dir, tier).is_ok()
-        && segment("你好", "英语", "", &NEVER, 0).is_ok_and(|s| s.chars().any(|c| c.is_ascii_alphabetic()))
+        && segment("你好", route, "", &NEVER, 0).is_ok_and(|s| s.chars().any(|c| c.is_ascii_alphabetic()))
         && std::fs::write(&tmp, tier).and_then(|_| std::fs::rename(tmp, active)).is_ok();
-    if !ok { unsafe { hy_release() }; }
+    if !ok { unsafe { hy_release(); vox_release(); } }
     ok
 }
 
-fn segment(text: &str, target: &str, prefix: &str, cancel: &AtomicBool, depth: usize) -> Result<String, String> {
+#[derive(Clone, Copy)]
+enum Route<'a> {
+    Hy(&'a str),
+    Vox(&'static str, &'static str),
+}
+
+fn segment(text: &str, route: Route<'_>, prefix: &str, cancel: &AtomicBool, depth: usize) -> Result<String, String> {
     if cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
     if text.trim().is_empty() || !text.chars().any(char::is_alphabetic)
         || (!text.contains(char::is_whitespace) && (text.starts_with("https://") || text.starts_with("http://"))) {
         return Ok(text.to_string());
     }
-    let prompt = format!("将以下文本翻译为{target}，注意只需要输出翻译后的结果，不要额外解释：\n\n{}", text.trim());
-    let prompt = CString::new(prompt.replace('\0', " ")).map_err(|e| e.to_string())?;
-    let start = CString::new(prefix).map_err(|e| e.to_string())?;
+    let input = text.trim().replace('\0', " ");
     let mut bytes = vec![0u8; 65536];
-    let n = unsafe {
-        hy_generate(prompt.as_ptr(), start.as_ptr(), bytes.as_mut_ptr(), bytes.len() as i32,
-                    cancelled, std::ptr::from_ref(cancel).cast_mut().cast())
+    let flag = std::ptr::from_ref(cancel).cast_mut().cast();
+    let n = match route {
+        Route::Hy(target) => {
+            let prompt = CString::new(format!("将以下文本翻译为{target}，注意只需要输出翻译后的结果，不要额外解释：\n\n{input}"))
+                .map_err(|e| e.to_string())?;
+            let start = CString::new(prefix).map_err(|e| e.to_string())?;
+            unsafe { hy_generate(prompt.as_ptr(), start.as_ptr(), bytes.as_mut_ptr(), bytes.len() as i32, cancelled, flag) }
+        }
+        Route::Vox(from, to) => {
+            let source = CString::new(from).unwrap();
+            let target = CString::new(to).unwrap();
+            let value = CString::new(input).unwrap();
+            unsafe { vox_generate(value.as_ptr(), source.as_ptr(), target.as_ptr(),
+                                  bytes.as_mut_ptr(), bytes.len() as i32, cancelled, flag) }
+        }
     };
     if n == -2 && depth < 20 && prefix.is_empty() {
         let middle = text.len() / 2;
@@ -109,8 +136,8 @@ fn segment(text: &str, target: &str, prefix: &str, cancel: &AtomicBool, depth: u
             .or_else(|| boundaries().min_by_key(|(idx, _)| idx.abs_diff(middle)))
             .ok_or("Translation exceeds context")?.0;
         let (left, right) = text.split_at(split);
-        let mut result = segment(left, target, "", cancel, depth + 1)?;
-        result.push_str(&segment(right, target, "", cancel, depth + 1)?);
+        let mut result = segment(left, route, "", cancel, depth + 1)?;
+        result.push_str(&segment(right, route, "", cancel, depth + 1)?);
         return Ok(result);
     }
     if n < 0 { return Err("Translation failed or exceeded context".into()); }
@@ -136,6 +163,13 @@ impl BergamotEngine {
         let local = CANCEL.with(|cell| cell.borrow().clone());
         let flag = ctx.map_or(local.as_ref(), |c| c.cancel);
         if flag.load(Ordering::Relaxed) { return Ok(None); }
+        let route = if tier == "vox" {
+            if !prefix.is_empty() { return Err("Forced prefix unavailable on VoxNexus".into()); }
+            let (from, to) = plan.vox.ok_or("Unsupported VoxNexus language pair")?;
+            Route::Vox(from, to)
+        } else {
+            Route::Hy(&plan.target)
+        };
         load(&dir, &tier)?;
         let total: usize = inputs.iter().map(String::len).sum();
         let mut done = 0;
@@ -144,7 +178,7 @@ impl BergamotEngine {
             let mut translated = String::new();
             for (i, line) in input.split('\n').enumerate() {
                 if i > 0 { translated.push('\n'); }
-                let value = segment(line, &plan.target, if i == 0 { prefix } else { "" }, flag, 0);
+                let value = segment(line, route, if i == 0 { prefix } else { "" }, flag, 0);
                 if flag.load(Ordering::Relaxed) { return Ok(None); }
                 translated.push_str(&value?);
             }

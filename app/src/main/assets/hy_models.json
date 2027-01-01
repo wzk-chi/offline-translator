@@ -1,4 +1,9 @@
 {
+  "vox": {
+    "page": "https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF",
+    "sizeBytes": 362850848,
+    "lfsPointerOid": "39ecb4b093cd0e043b55b403d8f31fe0b11fdf14"
+  },
   "compact": {
     "url": "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/b00d5c27b158c101a77a6757063df303c844895c/Hy-MT3-1.8B-2bit.gguf",
     "sizeBytes": 600535168,

@@ -103,7 +103,8 @@ class DownloadManager(
         else -> null
       }
     }
-    setupPrefs.edit().clear().putString("tier", request?.tier?.key)
+    // Do not restore destructive operations or a temporary document permission.
+    setupPrefs.edit().clear().putString("tier", request?.takeUnless { it.remove }?.tier?.key)
       .putString("source", request?.pair?.sourceCode).putString("target", request?.pair?.targetCode)
       .putStringSet("features", features.toSet()).apply()
     pending.value = request
@@ -114,6 +115,10 @@ class DownloadManager(
       cancel(DownloadId.Model)
       savePending(null)
     }
+  }
+
+  internal fun awaitModelFile(request: DownloadRequest.Model) {
+    synchronized(lock) { savePending(request.copy(importUri = null)) }
   }
 
   fun enqueue(request: DownloadRequest) {
@@ -176,13 +181,13 @@ class DownloadManager(
   private suspend fun installModel(request: DownloadRequest.Model, run: Job) {
     val store = modelStore
     val tier = request.tier
-    if (tier == null) {
-      store.uninstall()
+    if (request.remove) {
+      store.uninstall(tier)
     } else {
       val needed = store.remaining(tier) + missingBytes(request.extras, catalogRepository.catalog.value)
       val space = filePathManager.currentBaseDir().usableSpace
       check(space >= needed) { context.getString(R.string.hy_space, (needed - space) / 1_000_000L + 1) }
-      store.install(tier) { done -> publish(request.id, run, DownloadStatus.Running(done, tier.bytes)) }
+      store.install(tier, request.importUri) { done -> publish(request.id, run, DownloadStatus.Running(done, tier.bytes)) }
       request.pair?.let { pair -> settingsManager.update { it.copy(lastMainPair = pair) } }
     }
     catalogRepository.refresh()
