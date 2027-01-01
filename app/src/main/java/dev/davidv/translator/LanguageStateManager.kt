@@ -43,7 +43,6 @@ data class LangAvailability(
 data class LanguageAvailabilityState(
   val hasLanguages: Boolean = false,
   val availableLanguages: List<LanguageAvailabilityEntry> = emptyList(),
-  val activeModel: HyModel? = null,
 ) {
   private val byCode = availableLanguages.associateBy { it.language.code }
   private val all = availableLanguages.map { it.language }

@@ -23,30 +23,30 @@ def read(path):
 
 
 def check_models():
-    models = json.loads(read(ASSETS / "hy_models.json"))
-    assert list(models) == ["vox", "compact", "light", "balanced", "quality"]
-    assert models["compact"]["url"].endswith("/Hy-MT3-1.8B-2bit.gguf")
-    assert "q2_0c.patch" in read(HY / "prepare.sh")
-    assert "GGML_TYPE_Q2_0C   = 45" in read(HY / "q2_0c.patch")
-    for key, spec in models.items():
-        assert f'"{key}" =>' in read(HY / "engine.rs")
-        if key == "vox":
-            assert "url" not in spec and spec["page"].endswith("/VoxNexus-MT-0.6B-GGUF")
-            assert re.fullmatch(r"[a-f0-9]{40}", spec["lfsPointerOid"])
-            assert "libvoxnexus-mt.so" in read(HY / "vox.cpp")
-            assert "libggml-cpu-*.so" in read(HY / "prepare.sh")
-        else:
-            assert re.fullmatch(r"https://huggingface.co/[^/]+/Hy-MT3-1[.]8B(?:-2bit)?-GGUF/resolve/[a-f0-9]{40}/[^/]+\.gguf", spec["url"])
-            assert re.fullmatch(r"[a-f0-9]{64}", spec["sha256"])
-        assert f'"{key}" => {spec["sizeBytes"]},' in read(HY / "translator.patch")
-        assert re.search(f'"{key}", .*{spec["sizeBytes"]}L', read(APP / "HyModel.kt"))
-    assert len({model["sha256"] for model in models.values() if "sha256" in model}) == 4
+    store = read(APP / "VoxModel.kt")
+    bundle = read(ROOT / "tools/bundle_vox.sh")
+    workflow = read(ROOT / ".github/workflows/build.yml")
+    assert 'const val bytes = 362850848L' in store
+    assert 'm.len() == 362850848' in read(HY / "translator.patch")
+    digest = re.search(r'const val sha256 = "([a-f0-9]{64})"', store)[1]
+    assert f"{digest}  $dir/vox.gguf" in bundle
+    assert "libvoxnexus-mt.so" in read(HY / "vox.cpp")
+    assert "libggml-cpu-*.so" in read(HY / "prepare.sh")
+    assert "fetch llama " not in read(HY / "prepare.sh")
+    assert "hy_generate" not in read(HY / "engine.rs")
+    assert 'active == "vox"' in read(HY / "translator.patch")
+    assert 'bundled_vox:' in workflow and 'default: false' in workflow.split('bundled_vox:')[1].split('build_type:')[0]
+    assert 'if: inputs.bundled_vox' in workflow and '-PbundleVox=true' in workflow
+    assert 'findProperty("bundleVox") == "true"' in read(ROOT / "app/build.gradle.kts")
+    assert "upstream/vox-bundle" in bundle and "upstream/vox-bundle" in read(ROOT / "app/build.gradle.kts")
+    assert not list(ASSETS.rglob("*.gguf"))
+    assert "voxSupportsLanguage" in read(APP / "ui/screens/LanguageAssetManagerScreen.kt")
+    assert "vox.gguf" not in store.split("fun oldFiles()")[1].split(").map")[0]
     assert 'app/src/main/bindings/hy/prepare.sh' in read(ROOT / ".github/workflows/build.yml")
     assert 'path = "hy/upstream/translator"' in read(NATIVE / "Cargo.toml")
     assert "index_v8.json" in read(APP / "CatalogRepository.kt")
     assert "index_v8.json" in read(APP / "FilePathManager.kt")
     assert not (ASSETS / "index_v7.json").exists()
-    assert "HyModel.Compact" in read(APP / "ui/screens/HySetup.kt")
     lock = tomllib.loads(read(NATIVE / "Cargo.lock"))
     assert "slimt-sys" not in {pkg["name"] for pkg in lock["package"]}
 
@@ -59,7 +59,7 @@ def check_languages():
     catalog_base.validate_manifest(languages, packs)
     assert not any("translate" in l["assets"] for l in languages.values())
     prompts = json.loads(read(HY / "languages.json"))
-    assert len(prompts) == 102 and prompts.keys() <= languages.keys()
+    assert len(prompts) == 33 and prompts.keys() <= languages.keys()
     assert {"zh", "zh_hant", "id", "en"} <= prompts.keys()
     vox = json.loads(read(HY / "vox_languages.json"))
     assert len(vox) == len(set(vox.values())) == 33 and vox.keys() <= prompts.keys()
@@ -98,4 +98,4 @@ if __name__ == "__main__":
     check_models()
     check_languages()
     check_labels()
-    print("Hy-MT3 and VoxNexus manifests, language coverage, shared resources, migration and UI strings OK")
+    print("VoxNexus packaging, language coverage, shared resources, migration and UI strings OK")

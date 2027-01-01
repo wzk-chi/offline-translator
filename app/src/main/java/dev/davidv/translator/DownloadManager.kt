@@ -68,14 +68,14 @@ class DownloadManager(
   private val asrLock = Mutex()
 
   private val modelLock = Mutex()
-  internal val modelStore get() = HyModelStore(context, filePathManager.currentBaseDir())
+  internal val modelStore get() = VoxModelStore(context, filePathManager.currentBaseDir())
   private val setupPrefs = context.getSharedPreferences("hy_setup", Context.MODE_PRIVATE)
   private val pending = MutableStateFlow(restorePending())
   internal val pendingModel: StateFlow<DownloadRequest.Model?> = pending.asStateFlow()
 
   private fun restorePending(): DownloadRequest.Model? {
     val catalog = catalogRepository.catalog.value
-    val tier = HyModel.entries.find { it.key == setupPrefs.getString("tier", null) } ?: return null
+    if (setupPrefs.getString("tier", null) != "vox") return null
     val source = setupPrefs.getString("source", null)
     val target = setupPrefs.getString("target", null)
     val pair = if (source != null && target != null) MainLanguagePair(source, target) else null
@@ -90,7 +90,7 @@ class DownloadManager(
         else -> null
       }
     }
-    return DownloadRequest.Model(tier, pair, extras)
+    return DownloadRequest.Model(pair, extras)
   }
 
   private fun savePending(request: DownloadRequest.Model?) {
@@ -104,7 +104,7 @@ class DownloadManager(
       }
     }
     // Do not restore destructive operations or a temporary document permission.
-    setupPrefs.edit().clear().putString("tier", request?.takeUnless { it.remove }?.tier?.key)
+    setupPrefs.edit().clear().putString("tier", if (request != null && !request.remove) "vox" else null)
       .putString("source", request?.pair?.sourceCode).putString("target", request?.pair?.targetCode)
       .putStringSet("features", features.toSet()).apply()
     pending.value = request
@@ -180,14 +180,13 @@ class DownloadManager(
 
   private suspend fun installModel(request: DownloadRequest.Model, run: Job) {
     val store = modelStore
-    val tier = request.tier
     if (request.remove) {
-      store.uninstall(tier)
+      store.uninstall()
     } else {
-      val needed = store.remaining(tier) + missingBytes(request.extras, catalogRepository.catalog.value)
+      val needed = (if (store.installed) 0L else VoxModel.bytes) + missingBytes(request.extras, catalogRepository.catalog.value)
       val space = filePathManager.currentBaseDir().usableSpace
       check(space >= needed) { context.getString(R.string.hy_space, (needed - space) / 1_000_000L + 1) }
-      store.install(tier, request.importUri) { done -> publish(request.id, run, DownloadStatus.Running(done, tier.bytes)) }
+      store.install(request.importUri) { done -> publish(request.id, run, DownloadStatus.Running(done, VoxModel.bytes)) }
       request.pair?.let { pair -> settingsManager.update { it.copy(lastMainPair = pair) } }
     }
     catalogRepository.refresh()

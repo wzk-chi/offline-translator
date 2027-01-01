@@ -14,9 +14,9 @@ This project is hosted on [GitHub](https://github.com/DavidVentura/offline-trans
 
 ## How It Works
 
-**Complete offline translation** - download language packs once, translate forever without internet.
+On an ARM64 device running Android 9 or later, choose at least two languages and import the shared VoxNexus model once. The standard APK keeps the model separate so app updates stay small. See [offline setup](OFFLINE_SETUP.md) for the file and installation steps.
 
-Choose one shared translation model (Balanced by default), then at least two languages. Optional voice input, speech and dictionaries remain independent. Language downloads include the required shared image recognition files. Text-only setup can add these later. Translation runs on the device.
+Voice input, speech and dictionaries are optional. Language downloads include shared image recognition files when available. You can add these resources later.
 
 ## Screenshots
 
@@ -29,11 +29,11 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
 ## Supported languages
 
-The [text language map](app/src/main/bindings/hy/languages.json) lists 102 languages and script variants. The [resource catalog](app/src/main/assets/index_v8.json) also retains existing dictionary and voice entries. Availability varies by language. Device and translation quality testing is pending.
+The [text language map](app/src/main/bindings/hy/vox_languages.json) lists 33 languages and script variants. The [resource catalog](app/src/main/assets/index_v8.json) also retains existing dictionary and voice entries. Availability varies by language. Device and translation quality testing is pending.
 
 ## Tech
 
-- Translation uses [Tencent Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) with [AngelSlim 2-bit](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF) by default and [community quantization](https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF) for Light.
+- Translation uses [VoxNexus-MT-0.6B-Q4_0](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF) with the [VoxNexus Android runtime](https://github.com/VoxNexusAI/voxnexus-mt.cpp).
 - OCR models are [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - Automatic language detection is done via [cld2](https://github.com/CLD2Owners/cld2)
 - Dictionary is based on data from Wiktionary, exported by [Kaikki](https://kaikki.org/)
@@ -83,30 +83,8 @@ If you want, you can help pay for the CDN costs:
 
 <a href="https://liberapay.com/DavidV/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>
 
-## Building
+## Building and releasing
 
-```sh
-bash build.sh
-```
+Run the [manual GitHub Actions workflow](.github/workflows/build.yml) for ARM64 builds. Select `release` for a release APK. The standard APK omits weights. Enable `bundled_vox` only for a requested embedded copy. For both variants, run the workflow twice using the same commit and signing key. The embedded artifact has a `-bundled` suffix.
 
-will trigger a build in a docker container, matching the CI environment.
-
-## Releasing
-
-- Bump `app/build.gradle.kts` versionName and versionCode
-- Create a changelog in `fastlane/metadata/android/en-US/changelogs` as `${versionCode*10+1}.txt` (and `+2`)
-- Build: `bash build.sh`
-- Sign: `bash sign-apk.sh keystore.jks keystorepass pass alias`
-- Create a tag that is `v${versionName}` (eg: `v0.1.0`)
-- Create a Github release named `v${versionName}` (eg: `v0.1.0`)
-  - Upload both signed APKs to the release
-  - `gh release create --prerelease v0.4.0-rc1 -F fastlane/metadata/android/en-US/changelogs/XX1.txt signed/translator-arm64-0.4.0.apk signed/translator-armv7-0.4.0.apk`
-
-Each ABI gets a unique versionCode: `versionCode * 10 + abiOffset` (armv7=1, arm64=2, x86=3, x86\_64=4).
-
-## Signing APK
-```sh
-bash sign-apk.sh keystore.jks keystorepass pass alias
-```
-
-will sign the APKs built by `build.sh` and place the signed copies in `signed/translator-{arm64,armv7}-${version}.apk`
+Before publishing, update the version and changelog, check the signing certificate and verify that the APK installs over the previous release. Keep the existing ARM64 version code offset for upgrades.

@@ -253,7 +253,7 @@ class TranslationSession(
       var lastAvailability = languageStateManager.languageState.value
       languageStateManager.languageState.collect { availability ->
         val previous = _selection.value
-        val modelChanged = lastAvailability.activeModel != availability.activeModel
+        val modelChanged = lastAvailability.hasLanguages != availability.hasLanguages
         val relevantChange = modelChanged || previous is MainSelection.Ready &&
           listOfNotNull(previous.source, previous.target, _textIssue.value?.missing, detection.value?.language).any {
             lastAvailability.translationFiles(it) != availability.translationFiles(it) ||
@@ -475,24 +475,6 @@ class TranslationSession(
   fun shareImage() {
     val image = _input.value as? MainInput.Image ?: return
     uiEvents.send(UiEvent.ShareImage(image.display))
-  }
-
-  suspend fun sentencePreview(): TranslatedText? {
-    val selection = _selection.value as? MainSelection.Ready ?: return null
-    val original = _output.value ?: return null
-    if (original.source.isBlank()) return null
-    val version = requestVersion
-    val (from, to) = textLanguages(selection, _activeInputSide.value)
-    val result = translationCoordinator.steer(from, to, original.source, "")
-    return (result as? TranslationResult.Success)?.result?.takeIf { version == requestVersion }
-  }
-
-  fun applySentence(original: TranslatedText, alternative: TranslatedText) {
-    val selection = _selection.value as? MainSelection.Ready ?: return
-    if (_output.value !== original || original.source != alternative.source) return
-    val side = _activeInputSide.value
-    val (from, to) = textLanguages(selection, side)
-    publishText(alternative, invalidateRequest(), side, draft(side), from, to)
   }
 
   // Run a steer without committing it, for previewing what an alternative would

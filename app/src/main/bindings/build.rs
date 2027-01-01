@@ -13,12 +13,10 @@ fn main() {
     }
     assert!(cmake.status().unwrap().success());
     assert!(Command::new("cmake").arg("--build").arg(&out)
-        .args(["--target", "hy", "--parallel", "3"]).status().unwrap().success());
+        .args(["--target", "vox_bridge", "--parallel", "3"]).status().unwrap().success());
     let dir = out.join("archives");
     println!("cargo:rustc-link-search=native={}", dir.display());
-    for name in ["hy", "llama", "ggml", "ggml-cpu", "ggml-base"] {
-        println!("cargo:rustc-link-lib=static={name}");
-    }
+    println!("cargo:rustc-link-lib=static=vox_bridge");
     println!("cargo:rustc-link-lib=dylib=c++_shared");
     println!("cargo:rustc-link-lib=dylib=dl");
 }

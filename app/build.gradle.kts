@@ -32,6 +32,9 @@ android {
       java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
       jniLibs.srcDir("src/main/bindings/hy/upstream/vox-jni")
       assets.srcDir("src/main/bindings/hy/upstream/vox-assets")
+      if (project.findProperty("bundleVox") == "true") {
+        assets.srcDir("src/main/bindings/hy/upstream/vox-bundle")
+      }
     }
   }
   // VoxNexus discovers CPU-specific modules next to its shared library on disk.

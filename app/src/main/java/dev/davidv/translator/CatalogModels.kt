@@ -124,7 +124,6 @@ class LanguageCatalog private constructor(
   val availability = LanguageAvailabilityState(
     hasLanguages = languageRows.any { !it.language.isEnglish && it.availability.translatorFiles },
     availableLanguages = languageRows,
-    activeModel = HyModel.active(java.io.File(baseDir)),
   )
   val languageList: List<Language> get() = availability.allLanguages()
 

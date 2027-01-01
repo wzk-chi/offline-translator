@@ -45,7 +45,7 @@ class TranslatorApplication : Application() {
     super.onTrimMemory(level)
     if (::catalogRepository.isInitialized && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
       appScope.launch {
-        uniffi.bindings.releaseHyModel(lowMemoryDevice || level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        uniffi.bindings.releaseVoxModel(lowMemoryDevice || level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
       }
     }
   }
@@ -118,19 +118,10 @@ class TranslatorApplication : Application() {
     settingsManager = SettingsManager(this)
     filePathManager = FilePathManager(this, settingsManager.settings)
     catalogRepository = CatalogRepository.open(this, filePathManager)
-    val modelStore = HyModelStore(this, filePathManager.currentBaseDir())
-    if (modelStore.bundledVox && HyModel.active(filePathManager.currentBaseDir()) == null && HyModel.Vox.supported) {
-      appScope.launch(Dispatchers.IO) {
-        runCatching {
-          modelStore.install(HyModel.Vox, null) {}
-          catalogRepository.refresh()
-        }.onFailure { Log.e("TranslatorApplication", "Bundled model installation failed", it) }
-      }
-    }
     val memory = checkNotNull(getSystemService(android.app.ActivityManager::class.java))
     val info = android.app.ActivityManager.MemoryInfo().also { memory.getMemoryInfo(it) }
     lowMemoryDevice = memory.isLowRamDevice || info.totalMem < 5_000_000_000L
-    uniffi.bindings.releaseHyModel(lowMemoryDevice || info.lowMemory)
+    uniffi.bindings.releaseVoxModel(lowMemoryDevice || info.lowMemory)
     launchAppEffects(appScope, this, settingsManager, catalogRepository)
 
     val languagesFlow =
@@ -146,6 +137,11 @@ class TranslatorApplication : Application() {
       TranslationCoordinator(translationService, speechService, languageDetector, imageProcessor, settingsManager)
     adblockManager = AdblockManager(filePathManager)
     downloadManager = DownloadManager(this, appScope, catalogRepository, filePathManager, settingsManager, adblockManager)
+    val store = downloadManager.modelStore
+    if (VoxModel.supported && store.installed && !store.active && downloadManager.pendingModel.value == null) {
+      // A previous version could leave VoxNexus installed while a different model was active.
+      downloadManager.enqueue(DownloadRequest.Model())
+    }
     appScope.launch {
       downloadManager.state
         .map { foregroundDownloads(it) != null }

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       bundled_vox:
-        description: 'Include VoxNexus model in APK'
+        description: 'Embed VoxNexus weights (+363 MB, requires HF_TOKEN)'
         required: true
         default: false
         type: boolean
@@ -24,8 +24,6 @@ on:
         type: choice
         options:
           - arm64-v8a
-          - armeabi-v7a
-          - all
 
 jobs:
   prepare-image:
@@ -73,21 +71,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - abi: arm64-v8a
+          - abi: ${{ inputs.abi }}
             cargo_target: aarch64-linux-android
             label: arm64
-          - abi: armeabi-v7a
-            cargo_target: armv7-linux-androideabi
-            label: armv7
     steps:
     - name: Checkout code
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: actions/checkout@v4
       with:
         submodules: 'recursive'
 
     - name: Log in to GHCR
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: docker/login-action@v3
       with:
         registry: ghcr.io
@@ -95,14 +88,12 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Pull image
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       run: docker pull "${{ needs.prepare-image.outputs.tag }}"
 
     # Caches live on the runner under .ci-cache and are bind-mounted into the
     # container. Cargo's `bin/` is intentionally never mounted so the image's
     # rustup/cargo/cargo-ndk binaries are not shadowed by an empty directory.
     - name: Restore Cargo registry and git cache
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: actions/cache@v4
       with:
         path: |
@@ -113,7 +104,6 @@ jobs:
           cargo-home-${{ matrix.abi }}-
 
     - name: Restore Gradle cache
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: actions/cache@v4
       with:
         path: |
@@ -124,7 +114,6 @@ jobs:
           gradle-home-${{ matrix.abi }}-
 
     - name: Restore Rust target cache
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: actions/cache@v4
       with:
         path: |
@@ -132,19 +121,17 @@ jobs:
           app/src/main/model-converter/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
           app/bindings-bindgen/target
           app/src/main/jniLibs/${{ matrix.abi }}
-        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/Cargo.toml', 'app/src/main/bindings/Cargo.lock', 'app/src/main/bindings/uniffi.toml', 'app/src/main/bindings/src/**/*.rs', 'app/src/main/model-converter/Cargo.toml', 'app/src/main/model-converter/src/**/*.rs', 'app/bindings-bindgen/Cargo.toml', 'app/bindings-bindgen/src/**/*.rs') }}
+        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/hy/*', 'app/src/main/bindings/build.rs', 'app/src/main/bindings/Cargo.toml', 'app/src/main/bindings/Cargo.lock', 'app/src/main/bindings/uniffi.toml', 'app/src/main/bindings/src/**/*.rs', 'app/src/main/model-converter/Cargo.toml', 'app/src/main/model-converter/src/**/*.rs', 'app/bindings-bindgen/Cargo.toml', 'app/bindings-bindgen/src/**/*.rs') }}
         restore-keys: |
           rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-
 
     - name: Decode signing keystore
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       run: |
         echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ci-keystore.jks"
 
     - name: Prepare pinned translation sources
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       run: |
         if ! command -v aria2c >/dev/null; then
           sudo apt-get update
@@ -154,13 +141,12 @@ jobs:
         bash app/src/main/bindings/hy/prepare.sh
 
     - name: Prepare bundled VoxNexus model
-      if: inputs.bundled_vox && matrix.abi == 'arm64-v8a' && (inputs.abi == 'all' || matrix.abi == inputs.abi)
+      if: inputs.bundled_vox
       env:
         HF_TOKEN: ${{ secrets.HF_TOKEN }}
       run: bash tools/bundle_vox.sh
 
     - name: Build ${{ matrix.label }} (${{ inputs.build_type }})
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       run: |
         mkdir -p .ci-cache/cargo-home/registry .ci-cache/cargo-home/git .ci-cache/gradle-home
         TASK=assembleFullRelease
@@ -170,6 +156,9 @@ jobs:
           # Debug iterations don't need the 8-minute ONNX converter build, and
           # Cargo's dev profile (opt-level=1, no LTO) builds Rust much faster.
           NATIVE_ARGS="-PskipModelConverter=true -PcargoProfile=debug"
+        fi
+        if [ "${{ inputs.bundled_vox }}" = "true" ]; then
+          NATIVE_ARGS="$NATIVE_ARGS -PbundleVox=true"
         fi
         KEY_ENV=""
         KS_MOUNT=""
@@ -190,7 +179,6 @@ jobs:
           ./gradlew "$TASK" -PtargetAbi=${{ matrix.abi }} $NATIVE_ARGS
 
     - name: Prune incremental Rust cache
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       # Keep restored caches compact (10 GB repo quota): Cargo's per-crate
       # incremental dir is large and regenerated automatically on demand.
       run: |
@@ -201,10 +189,23 @@ jobs:
         find app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target \
           -type d -name incremental -prune -exec rm -rf {} + 2>/dev/null || true
 
+    - name: Verify APK model contents
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        from zipfile import ZipFile
+        expected = {"assets/vox.gguf": 362850848} if "${{ inputs.bundled_vox }}" == "true" else {}
+        apks = list(Path("app/build/outputs/apk").rglob("*.apk"))
+        assert apks, "No APK found"
+        for apk in apks:
+            with ZipFile(apk) as archive:
+                weights = {f.filename: f.file_size for f in archive.infolist() if f.filename.endswith(".gguf")}
+                assert weights == expected, (apk, weights)
+        PY
+
     - name: Upload APK artifacts
-      if: inputs.abi == 'all' || matrix.abi == inputs.abi
       uses: actions/upload-artifact@v4
       with:
-        name: apk-${{ matrix.label }}-${{ inputs.build_type }}
+        name: apk-${{ matrix.label }}-${{ inputs.build_type }}${{ inputs.bundled_vox && '-bundled' || '' }}
         path: app/build/outputs/apk/**/*.apk
         retention-days: 30

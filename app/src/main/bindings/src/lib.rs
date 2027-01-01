@@ -47,18 +47,13 @@ pub(crate) fn init_logging() {
 pub(crate) fn init_logging() {}
 
 #[uniffi::export]
-pub fn activate_hy_model(base: String, tier: String) -> bool {
-    translator::bergamot::activate(&base, &tier)
+pub fn set_vox_active(base: String, enable: bool) -> bool {
+    translator::bergamot::activate(&base, enable)
 }
 
 #[uniffi::export]
-pub fn release_hy_model(low_memory: bool) {
+pub fn release_vox_model(low_memory: bool) {
     translator::bergamot::release(low_memory)
-}
-
-#[uniffi::export]
-pub fn hy_supports_language(code: String) -> bool {
-    translator::catalog::LanguageCatalog::target_name(&code).is_some()
 }
 
 #[uniffi::export]

@@ -1,4 +1,4 @@
-// Calls are serialized by the same Rust lock as Hy. The ARM64/API 28 library
+// Rust serializes access to the shared context. The ARM64/API 28 library
 // must not be a startup dependency on older devices.
 #include "upstream/vox/include/voxnexus-mt.h"
 #include <cstring>

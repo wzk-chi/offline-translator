@@ -305,55 +305,13 @@ def build_source_catalog(
     catalog_ppocr.add_ppocr_packs(catalog)
     catalog_asr.add_asr_packs(catalog)
     # Add text-only variants after resolving the existing auxiliary resources.
-    prompts = catalog_base.load_json(Path(__file__).parent / "app/src/main/bindings/hy/languages.json")
-    scripts = {
-        "km": "Khmr",
-        "my": "Mymr",
-        "bo": "Tibt",
-        "kk": "Arab",
-        "mn": "Mong",
-        "yue": "Hant",
-        "mk": "Cyrl",
-        "ga": "Latn",
-        "gd": "Latn",
-        "cy": "Latn",
-        "lb": "Latn",
-        "mt": "Latn",
-        "eo": "Latn",
-        "yi": "Hebr",
-        "hy": "Armn",
-        "uz": "Latn",
-        "ky": "Cyrl",
-        "tk": "Latn",
-        "tg": "Cyrl",
-        "tt": "Cyrl",
-        "ba": "Cyrl",
-        "ku": "Latn",
-        "ckb": "Arab",
-        "ps": "Arab",
-        "ne": "Deva",
-        "si": "Sinh",
-        "pa": "Guru",
-        "sd": "Arab",
-        "as": "Beng",
-        "or": "Orya",
-        "sa": "Deva",
-        "lo": "Lao",
-        "jv": "Latn",
-        "su": "Latn",
-        "ceb": "Latn",
-        "war": "Latn",
-        "am": "Ethi",
-        "so": "Latn",
-        "mg": "Latn",
-        "ht": "Latn",
-        "kk-Cyrl": "Cyrl",
-        "mn-Cyrl": "Cyrl"
-}
-    for code, name in prompts.items():
+    assets = Path(__file__).parent / "app/src/main/bindings/hy"
+    names = catalog_base.load_json(assets / "languages.json")
+    for code, tag in catalog_base.load_json(assets / "vox_languages.json").items():
+        name = names[code]
         if code not in catalog["languages"]:
             catalog["languages"][code] = {
-                "meta": {"code": code, "name": name, "shortName": name, "script": scripts[code]},
+                "meta": {"code": code, "name": name, "shortName": name, "script": tag.split("_")[1]},
                 "assets": {},
             }
     catalog_mirror.apply_mirror_paths(catalog)

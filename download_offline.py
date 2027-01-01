@@ -12,7 +12,6 @@ import gzip
 import io
 import json
 import sys
-import hashlib
 import subprocess
 import tempfile
 import zipfile
@@ -39,8 +38,7 @@ class FileItem:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("compact", "light", "balanced", "quality"), default="compact")
-    parser.add_argument("languages", nargs="+", help="Language codes to install, e.g. de fr sr zh")
+    parser.add_argument("languages", nargs="+", help="Language codes to install, e.g. zh en id")
     parser.add_argument(
         "--output",
         type=Path,
@@ -56,7 +54,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tts", action="store_true", help="Also download the default TTS voice for each language.")
     parser.add_argument("--dictionary", action="store_true", help="Also download the offline dictionary for each language.")
     parser.add_argument("--asr", action="store_true", help="Also download the speech recognition model for each language.")
-    parser.add_argument("--all", action="store_true", help="Download translation, dictionary, OCR, TTS and speech recognition for each language.")
+    parser.add_argument("--all", action="store_true", help="Download dictionary, OCR, TTS and speech recognition for each language.")
     parser.add_argument("--timeout", type=int, default=120, help="Per-request timeout in seconds. Default: 120")
     parser.add_argument("--retries", type=int, default=2, help="Retry count per file after the first attempt. Default: 2")
     parser.add_argument("--dry-run", action="store_true", help="List the files that would be downloaded without fetching anything.")
@@ -83,23 +81,6 @@ def fetch_bytes(url: str, timeout: int, retries: int) -> bytes:
         target = Path(tmp) / "payload"
         transfer(url, target, timeout, retries)
         return target.read_bytes()
-
-
-def stage_model(args: argparse.Namespace) -> None:
-    # The app verifies and smoke-tests before changing its active pointer.
-    spec = json.loads((ASSETS / "hy_models.json").read_text())[args.model]
-    target = args.output / "hy-mt3" / (spec["sha256"] + ".part")
-    print(f"{spec['url']} -> {target}")
-    if args.dry_run:
-        return
-    if not target.exists() or target.stat().st_size != spec["sizeBytes"] or Path(str(target) + ".aria2").exists():
-        transfer(spec["url"], target, args.timeout, args.retries)
-    digest = hashlib.sha256()
-    with target.open("rb") as data:
-        for block in iter(lambda: data.read(1024 * 1024), b""):
-            digest.update(block)
-    if digest.hexdigest() != spec["sha256"]:
-        raise ValueError(f"Invalid model file: {target}")
 
 
 def load_index(source: str, timeout: int, retries: int) -> dict:
@@ -247,7 +228,7 @@ def main() -> int:
     print(f"languages={' '.join(args.languages)} features={','.join(sorted(features))}")
     print(f"packs={len(pack_ids)} files={len(items)} output={args.output}")
 
-    stage_model(args)
+    print("Import VoxNexus-MT-0.6B-Q4_0.gguf separately in the app. This command prepares language resources only.")
     if args.dry_run:
         for item in items:
             print(f"{item.url} -> {args.output / item.install_path}")

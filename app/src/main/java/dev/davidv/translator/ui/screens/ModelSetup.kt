@@ -1,7 +1,6 @@
 package dev.davidv.translator.ui.screens
 
 import android.net.ConnectivityManager
-import android.os.Process
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import dev.davidv.translator.*
 import dev.davidv.translator.R
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,55 +33,18 @@ private fun bytesLabel(size: Long): String =
   if (size >= 1_000_000_000L) "%.2f GB".format(size / 1e9) else "%.1f MB".format(size / 1e6)
 
 @Composable
-private fun ModelChoices(
-  manager: DownloadManager,
-  selected: HyModel,
-  installed: Set<HyModel>,
-  current: HyModel? = null,
-  choose: (HyModel) -> Unit,
-) {
+private fun ModelInfo(store: VoxModelStore) {
   val uriHandler = LocalUriHandler.current
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    HyModel.entries.filter { it.supported }.forEach { tier ->
-      val checked = tier == selected
-      Surface(
-        shape = MaterialTheme.shapes.large,
-        color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable { choose(tier) },
-      ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-          RadioButton(selected = checked, onClick = null)
-          Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(stringResource(tier.label), style = MaterialTheme.typography.titleMedium)
-            if (tier in installed) {
-              Text(stringResource(if (tier == current) R.string.hy_active else R.string.hy_installed),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Text(stringResource(tier.description), style = MaterialTheme.typography.bodySmall)
-          }
-          Text(bytesLabel(tier.bytes), style = MaterialTheme.typography.labelMedium)
-        }
-      }
-      if (checked && tier == HyModel.Vox && tier !in installed && !manager.modelStore.bundledVox) {
-        Text(stringResource(R.string.hy_get_vox), style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { uriHandler.openUri(manager.modelStore.voxPage) }) {
-          Text(stringResource(R.string.hy_official))
-        }
+    Text(stringResource(R.string.hy_vox) + " · " + bytesLabel(VoxModel.bytes), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.hy_vox_desc), style = MaterialTheme.typography.bodyMedium)
+    if (store.needsImport) {
+      Text(stringResource(R.string.hy_get_vox), style = MaterialTheme.typography.bodySmall)
+      TextButton(onClick = { uriHandler.openUri(VoxModel.page) }) {
+        Text(stringResource(R.string.hy_official))
       }
     }
   }
-}
-
-@Composable
-private fun installedModels(manager: DownloadManager, catalog: LanguageCatalog): Set<HyModel> {
-  val pending by manager.pendingModel.collectAsState()
-  val installed by produceState(emptySet<HyModel>(), catalog, pending) {
-    value = withContext(Dispatchers.IO) {
-      val store = manager.modelStore
-      HyModel.entries.filter(store::installed).toSet()
-    }
-  }
-  return installed
 }
 
 @Composable
@@ -90,12 +53,12 @@ private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -
   var waiting by remember { mutableStateOf<DownloadRequest.Model?>(null) }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     val request = manager.pendingModel.value
-    if (request != null && request.tier == HyModel.Vox && !request.remove) {
+    if (request != null && !request.remove) {
       if (uri == null) manager.abandonModel() else manager.enqueue(request.copy(importUri = uri))
     }
   }
   fun start(request: DownloadRequest.Model) {
-    if (request.tier == HyModel.Vox && !request.remove && !manager.modelStore.installed(request.tier) && !manager.modelStore.bundledVox) {
+    if (!request.remove && manager.modelStore.needsImport) {
       manager.awaitModelFile(request)
       picker.launch(arrayOf("*/*"))
     } else {
@@ -116,8 +79,7 @@ private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -
     )
   }
   return { request ->
-    val download = request.tier != HyModel.Vox && !manager.modelStore.installed(request.tier)
-    if (!request.remove && (download || request.extras.isNotEmpty()) && network?.isActiveNetworkMetered == true) {
+    if (request.extras.isNotEmpty() && network?.isActiveNetworkMetered == true) {
       waiting = request
     } else start(request)
   }
@@ -131,8 +93,7 @@ private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pen
   val title = when {
     pending.remove -> R.string.hy_removing
     verifying -> R.string.hy_verifying
-    pending.importUri != null -> R.string.hy_import
-    else -> R.string.hy_downloading
+    else -> R.string.hy_installing
   }
   Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
     if (status is DownloadStatus.Failed) {
@@ -146,10 +107,8 @@ private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pen
     }
     if (!verifying && !(running && pending.remove)) {
       Row {
-        if (!running || pending.tier != HyModel.Vox) {
-          TextButton(onClick = { if (running) manager.cancel(DownloadId.Model) else transfer(pending) }) {
-            Text(stringResource(if (running) R.string.hy_pause else R.string.hy_resume))
-          }
+        if (!running) {
+          TextButton(onClick = { transfer(pending) }) { Text(stringResource(R.string.hy_resume)) }
         }
         TextButton(onClick = { manager.abandonModel() }) {
           Text(stringResource(R.string.common_cancel))
@@ -161,63 +120,87 @@ private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pen
 
 @Composable
 internal fun ModelManagement(manager: DownloadManager, catalog: LanguageCatalog) {
-  val installed = installedModels(manager, catalog)
-  var dialog by rememberSaveable { mutableStateOf("") }
-  var selected by rememberSaveable { mutableStateOf(HyModel.Compact) }
   val pending by manager.pendingModel.collectAsState()
   val state by manager.state.collectAsState()
   val transfer = confirmTransfer(manager)
-  val current = catalog.availability.activeModel
+  val store = remember(catalog.baseDir) { manager.modelStore }
+  var dialog by rememberSaveable(catalog.baseDir) { mutableStateOf("") }
   if (pending != null) {
     ModelProgress(manager, state[DownloadId.Model], pending ?: return)
     return
   }
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) {
-      Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.titleMedium)
-      if (current != null) Text(stringResource(current.label) + " · " + bytesLabel(current.bytes))
+  val installed = remember(store, catalog, pending) { store.installed }
+  val active = catalog.availability.hasLanguages
+  Column(Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+        Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.hy_vox) + " · " + bytesLabel(VoxModel.bytes))
+      }
+      if (!active && VoxModel.supported) {
+        TextButton(onClick = { dialog = "install" }) {
+          Text(stringResource(if (store.needsImport) R.string.hy_import else R.string.hy_start))
+        }
+      }
+      if (installed) {
+        TextButton(onClick = { dialog = "remove" }) { Text(stringResource(R.string.hy_remove)) }
+      }
     }
-    TextButton(onClick = { selected = current ?: HyModel.Compact; dialog = "choose" }, enabled = Process.is64Bit()) {
-      Text(stringResource(if (current == null) R.string.hy_choose else R.string.hy_change))
-    }
+    if (!VoxModel.supported) Text(stringResource(R.string.hy_unsupported))
+    OldModelCleanup(store)
   }
-  if (dialog.isNotEmpty()) {
-    val remove = dialog == "remove"
+  if (dialog.isEmpty()) return
+  val action = when (dialog) {
+    "remove" -> R.string.hy_remove
+    else -> if (store.needsImport) R.string.hy_import else R.string.hy_start
+  }
+  AlertDialog(
+    onDismissRequest = { dialog = "" },
+    title = { Text(stringResource(action)) },
+    text = {
+      when (dialog) {
+        "remove" -> Text(stringResource(R.string.hy_remove_confirm))
+        else -> Column(Modifier.verticalScroll(rememberScrollState())) { ModelInfo(store) }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = {
+        transfer(DownloadRequest.Model(remove = dialog == "remove"))
+        dialog = ""
+      }) { Text(stringResource(action)) }
+    },
+    dismissButton = { TextButton(onClick = { dialog = "" }) { Text(stringResource(R.string.common_cancel)) } },
+  )
+}
+
+@Composable
+private fun OldModelCleanup(store: VoxModelStore) {
+  val scope = rememberCoroutineScope()
+  var confirm by remember(store) { mutableStateOf(false) }
+  var failed by remember(store) { mutableStateOf(false) }
+  var size by remember(store) { mutableStateOf<Long?>(null) }
+  LaunchedEffect(store) { size = withContext(Dispatchers.IO) { store.oldModelBytes() } }
+  val bytes = size ?: return
+  TextButton(onClick = { confirm = true }) {
+    Text(stringResource(R.string.hy_cleanup) + " · " + bytesLabel(bytes))
+  }
+  if (failed) Text(stringResource(R.string.hy_remove_failed), color = MaterialTheme.colorScheme.error)
+  if (confirm) {
     AlertDialog(
-      onDismissRequest = { dialog = "" },
-      title = { Text(stringResource(if (remove) R.string.hy_remove else R.string.hy_choose)) },
-      text = {
-        if (remove) Text(stringResource(R.string.hy_remove_confirm, stringResource(selected.label))) else {
-          Column(Modifier.verticalScroll(rememberScrollState())) {
-            ModelChoices(manager, selected, installed, current) { selected = it }
-            if (selected in installed) {
-              TextButton(onClick = { dialog = "remove" }) {
-                Text(stringResource(R.string.hy_remove) + " · " + stringResource(selected.label),
-                  color = MaterialTheme.colorScheme.error)
-              }
-            } else {
-              Text(stringResource(R.string.hy_keep, bytesLabel(selected.bytes)), modifier = Modifier.padding(top = 10.dp))
-            }
-          }
-        }
-      },
+      onDismissRequest = { confirm = false },
+      title = { Text(stringResource(R.string.hy_cleanup)) },
+      text = { Text(stringResource(R.string.hy_cleanup_confirm)) },
       confirmButton = {
-        TextButton(
-          enabled = remove || selected != current,
-          onClick = {
-            dialog = ""
-            transfer(DownloadRequest.Model(selected, remove = remove))
-          },
-        ) {
-          Text(stringResource(when {
-            remove -> R.string.hy_remove
-            selected in installed -> R.string.hy_switch
-            selected == HyModel.Vox -> R.string.hy_import
-            else -> R.string.hy_download
-          }))
-        }
+        TextButton(onClick = {
+          confirm = false
+          size = null
+          scope.launch {
+            size = withContext(Dispatchers.IO) { store.removeOldModels() }
+            failed = size != null
+          }
+        }) { Text(stringResource(R.string.hy_cleanup)) }
       },
-      dismissButton = { TextButton(onClick = { dialog = "" }) { Text(stringResource(R.string.common_cancel)) } },
+      dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
   }
 }
@@ -242,16 +225,14 @@ internal fun LanguageSetupContent(
   val transfer = confirmTransfer(downloadManager)
   val downloads by downloadManager.state.collectAsState()
   val pending by downloadManager.pendingModel.collectAsState()
-  val installed = installedModels(downloadManager, catalog)
-  var tier by rememberSaveable { mutableStateOf(HyModel.Compact) }
+  val store = remember(catalog.baseDir) { downloadManager.modelStore }
   var choosingLanguages by rememberSaveable { mutableStateOf(false) }
   val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-  val allRows by produceState<List<LanguageAssetRow>>(emptyList(), catalog, locale) {
+  val rows by produceState<List<LanguageAssetRow>>(emptyList(), catalog, locale) {
     value = withContext(Dispatchers.Default) {
       buildAssetIndex(catalog, locale, includeTextOnly = true).rows
     }
   }
-  val rows = remember(allRows, tier) { allRows.filter { tier.supports(it.language.code) } }
   val byCode = remember(rows) { rows.associateBy { it.language.code } }
   var selected by rememberSaveable { mutableStateOf<List<String>?>(null) }
   var disabled by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -280,12 +261,12 @@ internal fun LanguageSetupContent(
       catalog.availability.hasLanguages -> {
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_done)) }
       }
-      !Process.is64Bit() -> Text(stringResource(R.string.hy_unsupported))
+      !VoxModel.supported -> Text(stringResource(R.string.hy_unsupported))
       !choosingLanguages -> {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-          Text(stringResource(R.string.hy_choose), style = MaterialTheme.typography.headlineSmall)
-          Text(stringResource(R.string.hy_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
-          ModelChoices(downloadManager, tier, installed) { tier = it }
+          Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.headlineSmall)
+          ModelInfo(store)
+          OldModelCleanup(store)
         }
         Button(onClick = { choosingLanguages = true }, modifier = Modifier.fillMaxWidth()) {
           Text(stringResource(R.string.hy_languages))
@@ -341,11 +322,10 @@ internal fun LanguageSetupContent(
             catalog.languageExtras(row.language, row.options().keys.filterNot { "$code:$it" in disabled }.toSet())
           }
         }
-        val total by produceState<Long?>(null, catalog, tier, extras) {
+        val total by produceState<Long?>(null, catalog, extras) {
           value = null
           value = withContext(Dispatchers.IO) {
-            val modelBytes = if (tier == HyModel.Vox) 0L else downloadManager.modelStore.remaining(tier)
-            modelBytes + downloadManager.missingBytes(extras, catalog)
+            downloadManager.missingBytes(extras, catalog)
           }
         }
         if (codes.size >= 2) {
@@ -357,11 +337,11 @@ internal fun LanguageSetupContent(
         Button(
           enabled = codes.size >= 2 && total != null,
           modifier = Modifier.fillMaxWidth(),
-          onClick = { transfer(DownloadRequest.Model(tier, MainLanguagePair(codes[0], codes[1]), extras)) },
+          onClick = { transfer(DownloadRequest.Model(MainLanguagePair(codes[0], codes[1]), extras)) },
         ) {
           Text(stringResource(when {
             codes.size < 2 -> R.string.hy_minimum
-            tier == HyModel.Vox && tier !in installed -> R.string.hy_import
+            store.needsImport -> R.string.hy_import
             else -> R.string.hy_start
           }))
         }

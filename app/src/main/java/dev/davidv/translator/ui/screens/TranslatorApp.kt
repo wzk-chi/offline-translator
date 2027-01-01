@@ -784,8 +784,6 @@ fun TranslatorApp(
                     speech = speech,
                     onMessage = viewModel::handleMessage,
                     onSteerPreview = translation::steerPreview,
-                    onSentencePreview = translation::sentencePreview,
-                    onApplySentence = translation::applySentence,
                     canSwapLanguages = if (image != null && upperInput) {
                       mainCatalog.canSwapLanguages(currentFrom, currentTo)
                     } else canSwap,

@@ -87,7 +87,6 @@ import dev.davidv.translator.InputSplit
 import dev.davidv.translator.LangAvailability
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityEntry
-import dev.davidv.translator.HyModel
 import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadata
 import dev.davidv.translator.LaunchMode
@@ -168,8 +167,6 @@ fun MainScreen(
   // Action requests
   onMessage: (TranslatorMessage) -> Unit,
   onSteerPreview: suspend (String) -> String? = { null },
-  onSentencePreview: suspend () -> TranslatedText? = { null },
-  onApplySentence: (TranslatedText, TranslatedText) -> Unit = { _, _ -> },
   canSwapLanguages: Boolean = true,
   onStopAudio: () -> Unit = {},
   // System integration
@@ -203,7 +200,6 @@ fun MainScreen(
   var alternativesTarget by remember(home?.side, to.code) { mutableStateOf<AlternativesTarget?>(null) }
   var outputTapMode by remember(home?.side, to.code) { mutableStateOf(OutputTapMode.None) }
   var inputDictMode by remember(home?.side, from.code) { mutableStateOf(false) }
-  var previewSentence by remember(home?.side, from.code, to.code, output) { mutableStateOf(false) }
   val hasAnyAlternatives = output?.alternatives?.isNotEmpty() == true
   val hasSourceDictionary = languageState.availabilityFor(inputLanguage)?.dictionaryFiles == true
   val hasTargetDictionary = languageState.availabilityFor(to)?.dictionaryFiles == true
@@ -730,15 +726,7 @@ fun MainScreen(
                   highlightRange =
                     alternativesTarget?.let { it.wordBegin until it.wordEnd },
                   tapMode = outputTapMode,
-                  onToggleAlternativesMode = if (languageState.activeModel == HyModel.Vox) null else ({
-                    if (hasAnyAlternatives) {
-                      outputTapMode = if (outputTapMode == OutputTapMode.Alternatives) OutputTapMode.None else OutputTapMode.Alternatives
-                    } else {
-                      outputTapMode = OutputTapMode.None
-                      previewSentence = true
-                    }
-                    alternativesTarget = null
-                  }),
+                  onToggleAlternativesMode = null,
                   onToggleDictionaryMode = {
                     outputTapMode =
                       if (outputTapMode == OutputTapMode.Dictionary) {
@@ -909,15 +897,6 @@ fun MainScreen(
         showFullScreenImage = false
         onMessage(TranslatorMessage.EditAsText(text, language))
       },
-    )
-  }
-
-  if (previewSentence && output != null) {
-    SentenceAlternative(
-      original = output,
-      load = onSentencePreview,
-      onApply = { onApplySentence(output, it); previewSentence = false },
-      onDismiss = { previewSentence = false },
     )
   }
 

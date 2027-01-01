@@ -649,6 +649,7 @@ internal suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale, i
         .mapNotNull { entry ->
           ensureActive()
           val language = entry.language
+          if (includeTextOnly && !uniffi.bindings.voxSupportsLanguage(language.code)) return@mapNotNull null
           val availability = entry.availability
           val dictInfo = catalog.dictionaryInfoFor(language)
           val hasCoreAssets = catalog.availableOcrEngines(language.code).isNotEmpty()
