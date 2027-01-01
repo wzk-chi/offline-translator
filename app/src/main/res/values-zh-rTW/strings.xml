@@ -112,7 +112,8 @@
     <string name="langsel_auto">✨ 自動</string>
     <string name="dict_also_as">也作：</string>
     <!-- camera / browser / screen translate -->
-    <string name="camera_permission_rationale">即時翻譯需要相機權限。</string>
+    <string name="camera_permission_rationale">拍照翻譯需要相機權限。</string>
+    <string name="camera_capture_failed">拍照失敗，請重試。</string>
     <string name="camera_need_ocr_models">你需要下載此語言的文字辨識模型（用於圖片）</string>
     <string name="browser_page_language_missing">此頁面為%1$s，但尚未安裝該語言</string>
     <string name="browser_no_source_language">沒有可用的來源語言。請先從主畫面安裝一種，或在設定中設定預設來源語言。</string>

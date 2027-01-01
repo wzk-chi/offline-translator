@@ -25,6 +25,7 @@
     <string name="settings_languages">语言</string>
     <string name="settings_language_packs">语言包</string>
     <string name="settings_general">通用</string>
+    <string name="settings_downloaded_languages_only">仅展示下载的语言</string>
     <string name="settings_lock_portrait">固定竖屏</string>
     <string name="settings_font_size">字体大小</string>
     <string name="settings_font_sample">这是一段示例文字</string>
@@ -102,7 +103,8 @@
     <string name="langsel_auto">✨ 自动</string>
     <string name="dict_also_as">也作：</string>
     <!-- camera / browser / screen translate -->
-    <string name="camera_permission_rationale">实时翻译需要相机权限。</string>
+    <string name="camera_permission_rationale">拍照翻译需要相机权限。</string>
+    <string name="camera_capture_failed">拍照失败，请重试。</string>
     <string name="camera_need_ocr_models">你需要下载此语言的文字识别模型</string>
     <string name="browser_page_language_missing">此页面为%1$s，但尚未安装该语言</string>
     <string name="browser_no_source_language">请先在主界面安装翻译语言包，再翻译网页。</string>

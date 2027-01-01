@@ -1,9 +1,11 @@
 <resources>
+    <string name="hy_compact">精简</string>
+    <string name="hy_compact_desc">占用空间最少，部分译文准确度可能降低</string>
     <string name="hy_light">轻量</string>
     <string name="hy_balanced">均衡</string>
     <string name="hy_quality">高精度</string>
     <string name="hy_light_desc">占用更少空间，适合配置较低的手机</string>
-    <string name="hy_balanced_desc">推荐 · 兼顾速度与翻译质量</string>
+    <string name="hy_balanced_desc">兼顾速度与翻译质量</string>
     <string name="hy_quality_desc">保留更高精度，占用更多空间</string>
     <string name="hy_unsupported">离线翻译需要 64 位手机和 64 位应用</string>
     <string name="hy_incomplete">下载未完成，点击继续重试</string>

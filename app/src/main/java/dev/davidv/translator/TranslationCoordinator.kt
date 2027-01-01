@@ -204,6 +204,9 @@ class TranslationCoordinator(
               backgroundMode,
               detection,
             )
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            ocrImage.close()
+            throw e
           } catch (e: uniffi.bindings.CatalogException.MissingAsset) {
             Log.d("OCR", "ocr failed: ${e.message}")
             val missingDetected =
@@ -268,6 +271,8 @@ class TranslationCoordinator(
           translatedWords = translatedWords,
           ocrImage = ocrImage,
         )
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
         null
@@ -310,7 +315,6 @@ class TranslationCoordinator(
               )
             } catch (e: uniffi.bindings.CatalogException) {
               Log.d("OCR", "retranslateInto failed: ${e.message}")
-              NativeBitmap.unlockPixels(output)
               return@withContext null
             } finally {
               NativeBitmap.unlockPixels(output)
@@ -355,6 +359,8 @@ class TranslationCoordinator(
           metadata = plan,
           translatedWords = translatedWords,
         )
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
         null

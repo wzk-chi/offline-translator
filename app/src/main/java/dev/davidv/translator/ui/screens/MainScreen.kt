@@ -26,6 +26,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -277,15 +279,20 @@ fun MainScreen(
     home?.onHistoryChange?.invoke(false)
     onLiveCamera()
   }
-  val extraTopPadding = if (launchMode == LaunchMode.Normal) 0.dp else 8.dp
+  val textPopup = launchMode != LaunchMode.Normal && displayImage == null
+  val textFactor = if (textPopup) settings.fontFactor.coerceAtMost(1.25f) else settings.fontFactor
+  val extraTopPadding = if (launchMode == LaunchMode.Normal || textPopup) 0.dp else 8.dp
   val showOnlyOutputInReadonlyModal =
     launchMode == LaunchMode.ReadonlyModal && settings.onlyShowOutputOnReadonlyModal
   val mainScreenDescription = stringResource(R.string.a11y_main_screen)
   val keyboardOpen = home != null && displayImage == null && WindowInsets.isImeVisible
-  val layoutDensity = if (keyboardOpen) LayoutDensity.Compact else AppLayout.density
+  val layoutDensity = if (keyboardOpen || textPopup) LayoutDensity.Compact else AppLayout.density
   val dimens = layoutDensity.dimens
   val directionalMessage: (TranslatorMessage) -> Unit = { message ->
     onMessage(message.forInputSide(home?.side ?: ConversationSide.LOWER))
+  }
+  val pickerLanguages = remember(languageState, settings.downloadedLanguagesOnly) {
+    languageState.forPicker(settings.downloadedLanguagesOnly)
   }
   val languageRow: @Composable () -> Unit = {
     Box(modifier = Modifier.testTag("export-section:Language selection")) {
@@ -293,7 +300,7 @@ fun MainScreen(
         from = if (displayImage != null) from else baseFrom,
         to = if (displayImage != null) to else baseTo,
         canSwap = canSwapLanguages,
-        languageState = languageState,
+        languageState = pickerLanguages,
         languageMetadata = languageMetadata,
         onMessage = if (displayImage != null) directionalMessage else onMessage,
         drawable =
@@ -308,7 +315,7 @@ fun MainScreen(
             launchMode == LaunchMode.Normal -> onSettings
             else -> ({ onMessage(TranslatorMessage.ChangeLaunchMode(LaunchMode.Normal)) })
           },
-        bottomBar = home != null,
+        bottomBar = home != null || textPopup,
       )
     }
   }
@@ -322,6 +329,11 @@ fun MainScreen(
       screenTranslateEnabled = settings.experimentalScreenTranslate,
       includeVoice = false,
     )
+  }
+
+  // Leaving a still image must invalidate its in-flight translation just like the clear button.
+  BackHandler(enabled = displayImage != null && !showFullScreenImage && launchMode == LaunchMode.Normal) {
+    onMessage(TranslatorMessage.ClearInput)
   }
 
   // Handle back button when dictionary is open
@@ -375,7 +387,7 @@ fun MainScreen(
         modifier =
           Modifier
             .fillMaxSize()
-            .padding(horizontal = dimens.screenHorizontalPadding),
+            .padding(horizontal = if (textPopup) 8.dp else AppLayout.dimens.screenHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.sectionSpacing),
       ) {
         if (home != null) {
@@ -399,7 +411,7 @@ fun MainScreen(
             },
           )
         } else {
-          languageRow()
+          CompositionLocalProvider(LocalLayoutDensity provides layoutDensity) { languageRow() }
         }
 
         if (showingHistory && home != null && voice != null) {
@@ -407,7 +419,7 @@ fun MainScreen(
           if (textIssue != null) {
             Box(Modifier.fillMaxWidth().heightIn(max = 128.dp)) {
               TextIssueContent(
-                textIssue, languageState, downloads, directionalMessage,
+                textIssue, pickerLanguages, downloads, directionalMessage,
                 onDownload, onCancelDownload, onRetryText,
               )
             }
@@ -521,7 +533,7 @@ fun MainScreen(
                 }
                 if (textIssue != null) {
                   TextIssueContent(
-                    textIssue, languageState, downloads, directionalMessage,
+                    textIssue, pickerLanguages, downloads, directionalMessage,
                     onDownload, onCancelDownload, onRetryText,
                   )
                 }
@@ -534,8 +546,8 @@ fun MainScreen(
                   TargetTabsHeader(
                     tabs = targetTabs,
                     active = baseTo,
-                    candidates = remember(languageState, targetTabs) {
-                      languageState.allLanguages().filter { language ->
+                    candidates = remember(pickerLanguages, targetTabs) {
+                      pickerLanguages.allLanguages().filter { language ->
                         language !in targetTabs &&
                           (language.isEnglish || languageState.availabilityFor(language)?.hasFromEnglish == true)
                       }
@@ -611,7 +623,7 @@ fun MainScreen(
                   onMessage = inputMessage,
                   focusController = inputFocusController,
                   flippedHint = if (upper && flipped) holdMicHint(baseTo.code) else null,
-                  fontFactor = settings.fontFactor,
+                  fontFactor = textFactor,
                   showTransliteration = settings.showTransliterationOnInput,
                   canInputDict = canInputDict,
                   inputDictMode = inputDictMode,
@@ -638,7 +650,7 @@ fun MainScreen(
                       {
                         Box(Modifier.heightIn(max = 64.dp)) {
                           TextIssueContent(
-                            textIssue, languageState, downloads, directionalMessage,
+                            textIssue, pickerLanguages, downloads, directionalMessage,
                             onDownload, onCancelDownload, onRetryText,
                           )
                         }
@@ -662,7 +674,7 @@ fun MainScreen(
                     if (textIssue != null) {
                       {
                         TextIssueContent(
-                          textIssue, languageState, downloads, directionalMessage,
+                          textIssue, pickerLanguages, downloads, directionalMessage,
                           onDownload, onCancelDownload, onRetryText,
                         )
                       }
@@ -685,8 +697,8 @@ fun MainScreen(
                   onTapToEdit = if (upper && flipped) null else editOtherSide,
                   textStyle =
                     MaterialTheme.typography.bodyLarge.copy(
-                      fontSize = (MaterialTheme.typography.bodyLarge.fontSize * settings.fontFactor),
-                      lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * settings.fontFactor),
+                      fontSize = (MaterialTheme.typography.bodyLarge.fontSize * textFactor),
+                      lineHeight = (MaterialTheme.typography.bodyLarge.lineHeight * textFactor),
                     ),
                   onDictionaryLookup = {
                     onMessage(TranslatorMessage.DictionaryLookup(it, to))
@@ -798,7 +810,20 @@ fun MainScreen(
                 )
               }
 
-              if (home != null && displayImage == null) {
+              if (textPopup) {
+                // Reserve readable bodies for both panes even with a tall IME in landscape.
+                CompositionLocalProvider(LocalLayoutDensity provides LayoutDensity.Compact) {
+                  val minimum = if (showOnlyOutputInReadonlyModal) 104.dp else 216.dp
+                  Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                      .height(maxOf(parentHeight, minimum)),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    if (!showOnlyOutputInReadonlyModal) inputPanel(Modifier.fillMaxWidth().weight(1f), false)
+                    outputPanel(Modifier.fillMaxWidth().weight(1f), false)
+                  }
+                }
+              } else if (home != null && displayImage == null) {
                 val upperModifier =
                   Modifier.fillMaxWidth()
                     .layout { measurable, constraints ->
@@ -815,7 +840,10 @@ fun MainScreen(
                     }.graphicsLayer { rotationZ = if (flipped) 180f else 0f }
                 val lowerModifier = Modifier.fillMaxWidth().weight(1f)
                 val panel: @Composable (Modifier, Boolean) -> Unit = { modifier, upper ->
-                  CompositionLocalProvider(LocalLayoutDensity provides layoutDensity) {
+                  CompositionLocalProvider(
+                    dev.davidv.translator.ui.theme.LocalCardHorizontalDimens provides AppLayout.dimens,
+                    LocalLayoutDensity provides layoutDensity,
+                  ) {
                     if (upper == (home.side == ConversationSide.UPPER)) inputPanel(modifier, upper) else outputPanel(modifier, upper)
                   }
                 }

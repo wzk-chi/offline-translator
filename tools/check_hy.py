@@ -24,19 +24,23 @@ def read(path):
 
 def check_models():
     models = json.loads(read(ASSETS / "hy_models.json"))
-    assert list(models) == ["light", "balanced", "quality"]
+    assert list(models) == ["compact", "light", "balanced", "quality"]
+    assert models["compact"]["url"].endswith("/Hy-MT3-1.8B-2bit.gguf")
+    assert "q2_0c.patch" in read(HY / "prepare.sh")
+    assert "GGML_TYPE_Q2_0C   = 45" in read(HY / "q2_0c.patch")
     for key, spec in models.items():
-        assert re.fullmatch(r"https://huggingface.co/[^/]+/Hy-MT3-1.8B-GGUF/resolve/[a-f0-9]{40}/[^/]+\.gguf", spec["url"])
+        assert f'"{key}" =>' in read(HY / "engine.rs")
+        assert re.fullmatch(r"https://huggingface.co/[^/]+/Hy-MT3-1[.]8B(?:-2bit)?-GGUF/resolve/[a-f0-9]{40}/[^/]+\.gguf", spec["url"])
         assert re.fullmatch(r"[a-f0-9]{64}", spec["sha256"])
         assert f'"{key}" => {spec["sizeBytes"]},' in read(HY / "translator.patch")
         assert re.search(f'"{key}", .*{spec["sizeBytes"]}L', read(APP / "HyModel.kt"))
-    assert len({model["sha256"] for model in models.values()}) == 3
+    assert len({model["sha256"] for model in models.values()}) == len(models)
     assert 'app/src/main/bindings/hy/prepare.sh' in read(ROOT / ".github/workflows/build.yml")
     assert 'path = "hy/upstream/translator"' in read(NATIVE / "Cargo.toml")
     assert "index_v8.json" in read(APP / "CatalogRepository.kt")
     assert "index_v8.json" in read(APP / "FilePathManager.kt")
     assert not (ASSETS / "index_v7.json").exists()
-    assert "HyModel.Balanced" in read(APP / "ui/screens/HySetup.kt")
+    assert "HyModel.Compact" in read(APP / "ui/screens/HySetup.kt")
     lock = tomllib.loads(read(NATIVE / "Cargo.lock"))
     assert "slimt-sys" not in {pkg["name"] for pkg in lock["package"]}
 

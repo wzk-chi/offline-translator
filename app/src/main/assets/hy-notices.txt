@@ -1,6 +1,8 @@
 Hy-MT3-1.8B
 Tencent, Apache License 2.0
 https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF
+Compact quantization by AngelSlim, Apache License 2.0
+https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF
 Light quantization by mradermacher
 https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF
 

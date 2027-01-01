@@ -98,7 +98,7 @@ fun DocumentConfigureSheet(
   var translatePdfImages by remember { mutableStateOf(defaultTranslatePdfImages) }
 
   fun validPair(from: Language, to: Language): Boolean =
-    from != to && from in sourceLanguages && to in targetLanguages && canTranslate(from, to)
+    from != to && canTranslate(from, to)
   val valid = validPair(selectedFrom, selectedTo)
 
   val isTxt = extension == "txt"

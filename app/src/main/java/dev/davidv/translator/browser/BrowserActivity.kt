@@ -214,6 +214,7 @@ private fun BrowserScreen(
   val from by viewModel.from.collectAsStateWithLifecycle()
   val to by viewModel.to.collectAsStateWithLifecycle()
   val languageState by viewModel.languageState.collectAsStateWithLifecycle()
+  val pickerSettings by viewModel.settings.collectAsStateWithLifecycle()
   val languageMetadata by viewModel.languageMetadata.collectAsStateWithLifecycle()
   val darkTheme = isSystemInDarkTheme()
 
@@ -303,7 +304,9 @@ private fun BrowserScreen(
             to = to!!,
             canSwap = viewModel.canSwapLanguages(from!!, to!!),
             allowSameLanguage = false,
-            languageState = languageState,
+            languageState = remember(languageState, pickerSettings.downloadedLanguagesOnly) {
+              languageState.forPicker(pickerSettings.downloadedLanguagesOnly)
+            },
             languageMetadata = languageMetadata,
             onMessage = viewModel::onMessage,
             drawable =

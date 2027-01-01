@@ -1,4 +1,9 @@
 {
+  "compact": {
+    "url": "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/b00d5c27b158c101a77a6757063df303c844895c/Hy-MT3-1.8B-2bit.gguf",
+    "sizeBytes": 600535168,
+    "sha256": "e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88"
+  },
   "light": {
     "url": "https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF/resolve/6b6982b3dedf8f2c44dd77459dac2b2c40d225b7/Hy-MT3-1.8B.Q3_K_M.gguf",
     "sizeBytes": 951023200,

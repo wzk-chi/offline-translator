@@ -17,6 +17,7 @@ enum class HyModel(
   val description: Int,
   val bytes: Long,
 ) {
+  Compact("compact", R.string.hy_compact, R.string.hy_compact_desc, 600535168L),
   Light("light", R.string.hy_light, R.string.hy_light_desc, 951023200L),
   Balanced("balanced", R.string.hy_balanced, R.string.hy_balanced_desc, 1348432160L),
   Quality("quality", R.string.hy_quality, R.string.hy_quality_desc, 1908528448L),

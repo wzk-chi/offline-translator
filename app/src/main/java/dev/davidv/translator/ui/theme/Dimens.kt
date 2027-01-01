@@ -128,6 +128,9 @@ private val CompactDimens =
 
 val LocalLayoutDensity = staticCompositionLocalOf { LayoutDensity.Regular }
 
+// A shorter viewport can compact controls without changing the text column width.
+val LocalCardHorizontalDimens = staticCompositionLocalOf<Dimens?> { null }
+
 object AppLayout {
   val density: LayoutDensity
     @Composable

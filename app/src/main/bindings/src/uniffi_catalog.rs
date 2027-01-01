@@ -374,23 +374,26 @@ impl OcrImage {
         reading_order: Option<translator::ReadingOrder>,
         background_mode: translator::BackgroundMode,
         detection: Option<Vec<translator::DetectedTextBox>>,
+        request: Arc<HyRequest>,
     ) -> Result<translator::RecognizedImageOverlay, CatalogError> {
         let still = self.ensure_still(&catalog, max_image_size)?;
-        let mut recognized = catalog
-            .session
-            .translate_from_still(
-                &still,
-                &self.source,
-                self.width,
-                self.height,
-                source_selection,
-                &target_code,
-                min_confidence,
-                reading_order,
-                background_mode,
-                detection,
-            )
-            .map_err(CatalogError::from)?;
+        let mut recognized = translator::bergamot::with_cancel(request.cancelled.clone(), || {
+            catalog
+                .session
+                .translate_from_still(
+                    &still,
+                    &self.source,
+                    self.width,
+                    self.height,
+                    source_selection,
+                    &target_code,
+                    min_confidence,
+                    reading_order,
+                    background_mode,
+                    detection,
+                )
+                .map_err(CatalogError::from)
+        })?;
         // Stash the erased background (move, no clone) and hand back metadata only.
         *self.erased.lock().expect("ocr image erased lock") =
             Some(std::mem::take(&mut recognized.overlay.rgba_bytes));
@@ -443,6 +446,7 @@ impl OcrImage {
         target_code: String,
         min_font_size_px: f32,
         dst_addr: u64,
+        request: Arc<HyRequest>,
     ) -> Result<RetranslateResult, CatalogError> {
         use translator::image_render::{RenderOptions, render_overlay};
         let erased = self
@@ -455,10 +459,12 @@ impl OcrImage {
             })?;
         let mut prepared = plan;
         prepared.rgba_bytes = erased;
-        let mut retranslated = catalog
-            .session
-            .retranslate_prepared_overlay(prepared, &source_code, &target_code)
-            .map_err(CatalogError::from)?;
+        let mut retranslated = translator::bergamot::with_cancel(request.cancelled.clone(), || {
+            catalog
+                .session
+                .retranslate_prepared_overlay(prepared, &source_code, &target_code)
+                .map_err(CatalogError::from)
+        })?;
         let opts = RenderOptions {
             language: target_code,
             min_font_size_px,
@@ -969,10 +975,13 @@ impl CatalogHandle {
         prepared: translator::PreparedImageOverlay,
         source_code: String,
         target_code: String,
+        request: Arc<HyRequest>,
     ) -> Result<translator::PreparedImageOverlay, CatalogError> {
-        self.session
-            .retranslate_prepared_overlay(prepared, &source_code, &target_code)
-            .map_err(CatalogError::from)
+        translator::bergamot::with_cancel(request.cancelled.clone(), || {
+            self.session
+                .retranslate_prepared_overlay(prepared, &source_code, &target_code)
+                .map_err(CatalogError::from)
+        })
     }
 
     /// Request cancellation of an in-flight `translate_document_path*` call.

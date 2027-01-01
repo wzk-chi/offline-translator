@@ -39,7 +39,7 @@ class FileItem:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=("light", "balanced", "quality"), default="balanced")
+    parser.add_argument("--model", choices=("compact", "light", "balanced", "quality"), default="compact")
     parser.add_argument("languages", nargs="+", help="Language codes to install, e.g. de fr sr zh")
     parser.add_argument(
         "--output",

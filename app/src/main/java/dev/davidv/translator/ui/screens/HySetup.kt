@@ -113,7 +113,7 @@ internal fun ModelManagement(manager: DownloadManager, catalog: LanguageCatalog)
     value = withContext(Dispatchers.IO) { manager.modelStore.active() }
   }
   var dialog by rememberSaveable { mutableStateOf("") }
-  var selected by rememberSaveable { mutableStateOf(HyModel.Balanced) }
+  var selected by rememberSaveable { mutableStateOf(HyModel.Compact) }
   val pending by manager.pendingModel.collectAsState()
   val state by manager.state.collectAsState()
   val transfer = confirmTransfer(manager)
@@ -127,7 +127,7 @@ internal fun ModelManagement(manager: DownloadManager, catalog: LanguageCatalog)
       Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.titleMedium)
       if (current != null) Text(stringResource(current.label) + " · " + bytesLabel(current.bytes))
     }
-    TextButton(onClick = { selected = current ?: HyModel.Balanced; dialog = "choose" }, enabled = Process.is64Bit()) {
+    TextButton(onClick = { selected = current ?: HyModel.Compact; dialog = "choose" }, enabled = Process.is64Bit()) {
       Text(stringResource(if (current == null) R.string.hy_choose else R.string.hy_change))
     }
     if (current != null) IconButton(onClick = { dialog = "remove" }) {
@@ -181,7 +181,7 @@ internal fun LanguageSetupContent(
   val transfer = confirmTransfer(downloadManager)
   val downloads by downloadManager.state.collectAsState()
   val pending by downloadManager.pendingModel.collectAsState()
-  var tier by rememberSaveable { mutableStateOf(HyModel.Balanced) }
+  var tier by rememberSaveable { mutableStateOf(HyModel.Compact) }
   var choosingLanguages by rememberSaveable { mutableStateOf(false) }
   val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
   val rows by produceState<List<LanguageAssetRow>>(emptyList(), catalog, locale) {

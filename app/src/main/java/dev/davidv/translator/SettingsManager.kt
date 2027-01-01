@@ -134,8 +134,6 @@ class SettingsManager(
       )
     val translatePdfImages =
       prefs.getBoolean("translate_pdf_images", defaults.translatePdfImages)
-    val liveCameraOverlayEnabled =
-      prefs.getBoolean("live_camera_overlay_enabled", defaults.liveCameraOverlayEnabled)
     val registerAsBrowser =
       prefs.getBoolean("register_as_browser", defaults.registerAsBrowser)
     val multiTargetEnabled =
@@ -176,6 +174,7 @@ class SettingsManager(
       experimentalScreenTranslate = experimentalScreenTranslate,
       enableOutputTransliteration = enableOutputTransliteration,
       useExternalStorage = useExternalStorage,
+      downloadedLanguagesOnly = prefs.getBoolean("downloaded_languages_only", defaults.downloadedLanguagesOnly),
       lockPortrait = lockPortrait,
       fontFactor = fontFactor,
       showTransliterationOnInput = showTransliterationOnInput,
@@ -194,7 +193,6 @@ class SettingsManager(
       tapToTranslateEnabled = tapToTranslateEnabled,
       clearWebTranslatorDataOnClose = clearWebTranslatorDataOnClose,
       translatePdfImages = translatePdfImages,
-      liveCameraOverlayEnabled = liveCameraOverlayEnabled,
       registerAsBrowser = registerAsBrowser,
       assistantAction = assistantAction,
       multiTargetEnabled = multiTargetEnabled,
@@ -250,6 +248,9 @@ class SettingsManager(
       }
       if (newSettings.useExternalStorage != currentSettings.useExternalStorage) {
         putBoolean("use_external_storage", newSettings.useExternalStorage)
+      }
+      if (newSettings.downloadedLanguagesOnly != currentSettings.downloadedLanguagesOnly) {
+        putBoolean("downloaded_languages_only", newSettings.downloadedLanguagesOnly)
       }
       if (newSettings.lockPortrait != currentSettings.lockPortrait) {
         putBoolean("lock_portrait", newSettings.lockPortrait)
@@ -315,9 +316,6 @@ class SettingsManager(
       }
       if (newSettings.translatePdfImages != currentSettings.translatePdfImages) {
         putBoolean("translate_pdf_images", newSettings.translatePdfImages)
-      }
-      if (newSettings.liveCameraOverlayEnabled != currentSettings.liveCameraOverlayEnabled) {
-        putBoolean("live_camera_overlay_enabled", newSettings.liveCameraOverlayEnabled)
       }
       if (newSettings.registerAsBrowser != currentSettings.registerAsBrowser) {
         putBoolean("register_as_browser", newSettings.registerAsBrowser)

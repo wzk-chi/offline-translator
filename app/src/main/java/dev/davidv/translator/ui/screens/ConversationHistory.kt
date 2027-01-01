@@ -78,7 +78,19 @@ internal fun ConversationHistory(
   var favoritesOnly by rememberSaveable { mutableStateOf(false) }
   var selected by rememberSaveable { mutableIntStateOf(HISTORY_TODAY) }
   val clock = rememberHistoryClock()
-  val date = if (selected == HISTORY_TODAY) clock.today else selected
+  val dates by produceState<Set<Int>?>(null, entries, clock.zone) {
+    value = withContext(Dispatchers.Default) {
+      val calendar = java.util.GregorianCalendar(clock.zone)
+      entries.mapTo(mutableSetOf<Int>()) { entry ->
+        calendar.timeInMillis = entry.updatedAt
+        historyDate(calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH),
+          calendar.get(java.util.Calendar.DAY_OF_MONTH))
+      }
+    }
+  }
+  val recorded = dates ?: return
+  val date = resolveHistoryDate(selected, clock.today, recorded)
+  val displayed = if (date == clock.today) HISTORY_TODAY else date
   val locale = Locale.getDefault()
   val pairTemplate = stringResource(R.string.home_history_pair)
   val rows by key(date, clock.zone) {
@@ -95,7 +107,7 @@ internal fun ConversationHistory(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      HistoryDateMenu(selected, clock.today) { selected = it }
+      HistoryDateMenu(displayed, clock.today, recorded) { selected = it }
       FilterChip(
         selected = favoritesOnly,
         onClick = { favoritesOnly = !favoritesOnly },
@@ -108,7 +120,7 @@ internal fun ConversationHistory(
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val message = when {
           favoritesOnly -> R.string.home_history_no_favorites
-          selected == HISTORY_ALL -> R.string.home_history_empty
+          date == HISTORY_ALL -> R.string.home_history_empty
           else -> R.string.home_history_day_empty
         }
         Text(stringResource(message))

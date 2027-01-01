@@ -40,6 +40,7 @@ extern "C" fn cancelled(data: *mut c_void) -> bool {
 
 fn load(dir: &Path, tier: &str) -> Result<(), String> {
     let (size, threads) = match tier {
+        "compact" => (1536, 3),
         "light" => (1024, 2),
         "balanced" => (2048, 3),
         "quality" => (4096, 4),

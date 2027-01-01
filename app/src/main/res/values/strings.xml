@@ -27,6 +27,7 @@
     <string name="settings_languages">Languages</string>
     <string name="settings_language_packs">Language Packs</string>
     <string name="settings_general">General</string>
+    <string name="settings_downloaded_languages_only">Only show downloaded languages</string>
     <string name="settings_lock_portrait">Lock to portrait</string>
     <string name="settings_font_size">Font Size</string>
     <string name="settings_font_sample">This is some example text</string>
@@ -131,7 +132,8 @@
     <string name="dict_also_as">Also as:</string>
 
     <!-- camera / browser / screen translate -->
-    <string name="camera_permission_rationale">Camera permission is needed for live translate.</string>
+    <string name="camera_permission_rationale">Camera access is needed to take a photo for translation.</string>
+    <string name="camera_capture_failed">Could not capture photo. Please try again.</string>
     <string name="camera_need_ocr_models">You need to download the text-recognition models for this language</string>
     <string name="browser_page_language_missing">This page is in %1$s, which isn\'t installed</string>
     <string name="browser_no_source_language">Install a translation language pack on the main screen to translate web pages.</string>

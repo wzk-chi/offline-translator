@@ -508,7 +508,7 @@ class ScreenTranslateService : Service() {
     val current = checkNotNull(selection) { "picker opened before languages were configured" }
     val app = applicationContext as TranslatorApplication
     val availability = LanguageAvailabilityState.of(app.catalogRepository.catalog.value)
-    val langs = overlayPickerLanguages(availability, app.languageMetadataManager.metadata.value, side)
+    val langs = overlayPickerLanguages(availability.forPicker(app.settingsManager.settings.value.downloadedLanguagesOnly), app.languageMetadataManager.metadata.value, side)
     // Live screen translate never runs in auto-source mode, so no Auto option.
     mm.showLanguagePicker(side, current, langs, allowAuto = false) { chooseSelection(it) }
   }

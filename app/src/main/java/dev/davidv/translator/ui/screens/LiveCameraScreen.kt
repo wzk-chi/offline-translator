@@ -20,12 +20,6 @@ package dev.davidv.translator.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.hardware.camera2.CameraCaptureSession
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraMetadata
-import android.hardware.camera2.CaptureRequest
-import android.hardware.camera2.CaptureResult
-import android.hardware.camera2.TotalCaptureResult
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.util.Log
@@ -36,20 +30,16 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.camera2.interop.Camera2CameraControl
-import androidx.camera.camera2.interop.Camera2CameraInfo
-import androidx.camera.camera2.interop.Camera2Interop
-import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
-import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -78,7 +68,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,12 +81,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,54 +97,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadata
-import dev.davidv.translator.LivePlanarOcrEngine
 import dev.davidv.translator.R
 import dev.davidv.translator.TranslatorMessage
 import dev.davidv.translator.ui.components.LanguageSelector
-import dev.davidv.translator.ui.components.LiveGlSurfaceView
 import java.io.File
 import java.util.concurrent.Executor
 import android.util.Size as AndroidSize
 
 private const val TAG = "LiveCameraScreen"
 private val TARGET_RESOLUTION = AndroidSize(1080, 1920)
-private val PREVIEW_RESOLUTION = AndroidSize(1080, 1920)
-
-/** Minimum change in target focus (diopters, 1/m) before we re-issue a
- *  capture request. A deadband: holding the camera still leaves scale
- *  essentially constant, so without it we'd churn `setCaptureRequestOptions`
- *  every frame and chase sub-pixel scale jitter into focus jitter. */
-private const val FOCUS_UPDATE_DEADBAND_DIOPTERS = 0.5f
-
-/** EMA weight applied to the raw tracker `scale` before it drives focus.
- *  Handheld jitter pushes per-frame scale around by a few % even on a
- *  static scene; smoothing it absorbs that without adding meaningful lag
- *  for real zoom-in/out motion. */
-private const val FOCUS_SCALE_EMA_ALPHA = 0.25f
-
-/** Minimum interval between focus-distance writes. Caps how often we
- *  rebuild the repeating capture request from the steer path even when
- *  the deadband is repeatedly crossed (slow drift across many frames). */
-private const val FOCUS_UPDATE_MIN_INTERVAL_MS = 750L
-
-/** Reference captured when the tracker-driven focus lock is established:
- *  the focus distance ([refDiopters], 1/m) the lens was at and the
- *  tracker scale ([refScale]) at that instant, tagged with the chain
- *  [rootAnchorId] they belong to. Target focus for a later frame with
- *  scale `s` is `refDiopters * s / refScale` — image scale is inversely
- *  proportional to subject distance, and focus distance is in diopters
- *  (1/m), so diopters track scale linearly. */
-private data class FocusBaseline(
-  val rootAnchorId: Long,
-  val refDiopters: Float,
-  val refScale: Float,
-)
-
-/** Show a small overlay pill in the corner reporting tracker state
- *  (Idle/Acquiring/Locked/Lost + inliers + last acquire's det/rec
- *  counts). Useful while tuning, off in production. Gated on
- *  `BuildConfig.DEBUG` so release builds never show it. */
-private val DEBUG_SHOW_TRACKER_STATUS: Boolean = dev.davidv.translator.BuildConfig.DEBUG
 
 @Composable
 fun LiveCameraScreen(
@@ -164,8 +115,6 @@ fun LiveCameraScreen(
   languageState: LanguageAvailabilityState,
   languageMetadata: Map<Language, LanguageMetadata>,
   onMessage: (TranslatorMessage) -> Unit,
-  liveOverlayDefaultEnabled: Boolean,
-  catalog: dev.davidv.translator.LanguageCatalog,
   onClose: () -> Unit,
   onImageCaptured: (Uri) -> Unit,
 ) {
@@ -189,7 +138,7 @@ fun LiveCameraScreen(
     }
   }
 
-  BackHandler { onClose() }
+  BackHandler(enabled = !permissionGranted) { onClose() }
 
   Box(
     modifier =
@@ -206,8 +155,7 @@ fun LiveCameraScreen(
           languageState = languageState,
           languageMetadata = languageMetadata,
           onMessage = onMessage,
-          liveOverlayDefaultEnabled = liveOverlayDefaultEnabled,
-          catalog = catalog,
+          onClose = onClose,
           onImageCaptured = onImageCaptured,
         )
       hasAsked ->
@@ -271,8 +219,7 @@ private fun CameraSurface(
   languageState: LanguageAvailabilityState,
   languageMetadata: Map<Language, LanguageMetadata>,
   onMessage: (TranslatorMessage) -> Unit,
-  liveOverlayDefaultEnabled: Boolean,
-  catalog: dev.davidv.translator.LanguageCatalog,
+  onClose: () -> Unit,
   onImageCaptured: (Uri) -> Unit,
 ) {
   val context = LocalContext.current
@@ -280,9 +227,6 @@ private fun CameraSurface(
   val mainExecutor: Executor = remember { ContextCompat.getMainExecutor(context) }
 
   var torchOn by remember { mutableStateOf(false) }
-  val hasPaddleOcrModels =
-    remember(catalog, from.code) { catalog.installedOcrEngines(from.code).contains("ppocr") }
-  var liveOverlayOn by remember { mutableStateOf(liveOverlayDefaultEnabled && hasPaddleOcrModels) }
   var camera by remember { mutableStateOf<Camera?>(null) }
   val cameraControl = camera?.cameraControl
   var hasFlashUnit by remember { mutableStateOf(false) }
@@ -290,9 +234,6 @@ private fun CameraSurface(
   var focusPoint by remember { mutableStateOf<Offset?>(null) }
   val focusScale = remember { Animatable(1.5f) }
   val focusAlpha = remember { Animatable(0f) }
-  // Persistent crop centre for the live OCR engine. Defaults to dead centre; a tap
-  // moves it so we crop around the user's focus area instead of the middle of the frame.
-  var cropFocusNormalized by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
 
   LaunchedEffect(focusPoint) {
     val point = focusPoint ?: return@LaunchedEffect
@@ -320,263 +261,23 @@ private fun CameraSurface(
         .build()
     }
 
-  // AF state from the Camera2 session capture callback. True while the
-  // sensor reports CONTROL_AF_STATE_*_SCAN. The planar engine treats
-  // this as a hard "don't try to lock" signal — features from blurred
-  // frames during the scan would lock against geometry that's about to
-  // shift when focus settles.
-  val afScanning = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
-
-  // LENS_FOCUS_DISTANCE (diopters, 1/m) latched from the most recent
-  // capture result whose CONTROL_AF_STATE reports a converged focus
-  // (FOCUSED_LOCKED or PASSIVE_FOCUSED). Used to pin focus when the
-  // planar tracker reaches Locked — AF excursions blur frames, BRIEF
-  // descriptors die, the tracker drops. Pin the focus we have, accept
-  // progressive blur as the user approaches the subject.
-  val latestFocusedDistance =
-    remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
-
-  // Tracks whether the tracker-driven focus lock (LENS_FOCUS_DISTANCE +
-  // AF_MODE=OFF, installed via Camera2 interop) is currently active.
-  // Hoisted out of the LaunchedEffect so tap-to-focus can clear it —
-  // otherwise the sticky interop bundle keeps AF_MODE=OFF on every
-  // capture request and startFocusAndMetering silently no-ops.
-  val focusLockedRef = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-
-  // Reference scale/distance the focus lock was seeded from, plus the
-  // last focus distance we actually pushed to the lens. Both written
-  // from the trackerStatus collector and reset by tap-to-focus (all on
-  // the main thread, but held in atomics to keep the cross-effect reads
-  // honest). `null` baseline = not yet seeded; once seeded we stay in
-  // AF_MODE=OFF and steer focus from tracker scale until the next tap.
-  val focusBaselineRef =
-    remember { java.util.concurrent.atomic.AtomicReference<FocusBaseline?>(null) }
-  val heldFocusDiopters =
-    remember { java.util.concurrent.atomic.AtomicReference<Float?>(null) }
-
-  // CameraX `Preview` use case. Its output Surface is provided by
-  // `LiveGlSurfaceView`'s SurfaceTexture (the GL render thread owns the
-  // external-OES texture the SurfaceTexture wraps). No `ImageAnalysis`:
-  // per-frame pixels never cross JNI as CPU bytes — the engine renders
-  // canonical luma on the GPU from the same external texture the present
-  // composite samples.
-  val preview =
-    remember {
-      val resolutionSelector =
-        ResolutionSelector.Builder()
-          .setResolutionStrategy(
-            ResolutionStrategy(
-              PREVIEW_RESOLUTION,
-              ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-            ),
-          )
-          .build()
-      val builder =
-        Preview.Builder()
-          .setResolutionSelector(resolutionSelector)
-      Camera2Interop.Extender(builder).setSessionCaptureCallback(
-        object : CameraCaptureSession.CaptureCallback() {
-          override fun onCaptureCompleted(
-            session: CameraCaptureSession,
-            request: CaptureRequest,
-            result: TotalCaptureResult,
-          ) {
-            val afState = result.get(CaptureResult.CONTROL_AF_STATE) ?: return
-            val scanning =
-              afState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN ||
-                afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN
-            if (afScanning.value != scanning) afScanning.value = scanning
-            // Latch the focus distance once AF has converged; the
-            // tracker-state observer below uses it to pin focus when
-            // we reach Locked. Skip "inactive" results (no AF activity
-            // yet) and "scanning" results (in-flight, value transient).
-            if (afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
-              afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
-            ) {
-              val d = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
-              if (d != null) latestFocusedDistance.value = d
-            }
-          }
-        },
-      )
-      builder.build()
-    }
-  // Background executor for the CameraX SurfaceProvider's surface-release
-  // callback. CameraX cancels surface requests on this executor; the
-  // single-thread is plenty since the callback fires at most a handful of
-  // times over the Composable's lifetime.
-  val cameraSurfaceExecutor =
-    remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
-
-  val liveOcrEngine =
-    // Keyed on the session handle rather than the catalog: every install-state change publishes
-    // a new catalog over the same session, and rebuilding would swap the native pipeline out
-    // from under the GL thread mid-frame.
-    remember(catalog.planarHandle()) {
-      LivePlanarOcrEngine(catalog.planarHandle(), showDebugStatus = DEBUG_SHOW_TRACKER_STATUS)
-    }
-  var previewSizePx by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-
-  DisposableEffect(Unit) {
-    onDispose { cameraSurfaceExecutor.shutdown() }
-  }
-
-  LaunchedEffect(from.code, hasPaddleOcrModels, liveOverlayDefaultEnabled) {
-    liveOverlayOn = liveOverlayDefaultEnabled && hasPaddleOcrModels
-    if (!liveOverlayOn) liveOcrEngine.clear()
-  }
-
-  LaunchedEffect(liveOcrEngine, liveOverlayOn) {
-    liveOcrEngine.setOverlayEnabled(liveOverlayOn)
-  }
-
-  LaunchedEffect(liveOcrEngine) {
-    afScanning.collect { scanning ->
-      if (scanning) liveOcrEngine.onAfScanStart() else liveOcrEngine.onAfScanEnd()
+  // Only the shutter submits an image. Preview frames never enter the OCR pipeline.
+  val previewView = remember(context) {
+    PreviewView(context).apply {
+      implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+      keepScreenOn = true
     }
   }
-
-  // Pin focus when the tracker first locks, then *steer* it from the
-  // tracked plane's scale instead of ever handing control back to AF.
-  // Autofocus excursions blur frames mid-track, which kills BRIEF
-  // descriptors and drops the tracker — and the old policy re-enabled
-  // continuous AF on every drop, so the camera hunted in a loop even on a
-  // perfectly still scene. Here AF stays OFF after the first lock: as the
-  // user nears/recedes the plane its scale changes, and we move
-  // LENS_FOCUS_DISTANCE to match (image scale ∝ 1/distance ∝ diopters).
-  // Focus is handed back to AF only on an explicit tap (see the tap
-  // handler). A full re-acquire restarts the scale baseline (new chain
-  // root) but the camera hasn't teleported, so we re-baseline at the
-  // focus distance we're already holding — no hunt, no jump.
-  LaunchedEffect(camera, liveOcrEngine) {
-    val cam = camera ?: return@LaunchedEffect
-    // Closest the lens can focus, in diopters (1/m); 0 = infinity. Caps
-    // the steered distance so we never command past the optics.
-    val minFocusDiopters =
-      runCatching {
-        Camera2CameraInfo
-          .from(cam.cameraInfo)
-          .getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
-      }.getOrNull() ?: 10f
-
-    fun applyFocus(diopters: Float) {
-      // Explicitly hold AE = ON in the same bundle. Empirically some
-      // Camera2 implementations couple AF and AE state; if
-      // setCaptureRequestOptions replaces the bundle and AE wasn't named,
-      // AE can transiently destabilise. Tiny exposure shifts kill BRIEF
-      // descriptor matches (256 sign-bit comparisons; pixels near a
-      // comparison's zero crossing flip on sub-1/3-EV shifts), which
-      // manifested as sudden inlier collapses on frames where nothing
-      // actually moved.
-      Log.i(TAG, "applyFocus d=$diopters")
-      val opts =
-        CaptureRequestOptions.Builder()
-          .setCaptureRequestOption(
-            CaptureRequest.CONTROL_AF_MODE,
-            CameraMetadata.CONTROL_AF_MODE_OFF,
-          )
-          .setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
-          .setCaptureRequestOption(
-            CaptureRequest.CONTROL_AE_MODE,
-            CameraMetadata.CONTROL_AE_MODE_ON,
-          )
-          .build()
-      Camera2CameraControl.from(cam.cameraControl).captureRequestOptions = opts
-    }
-
-    var smoothedScale = Float.NaN
-    var lastSeenRoot = -1L
-    var lastFocusUpdateMs = 0L
-    liveOcrEngine.trackerStatus.collect { status ->
-      if (status.state != uniffi.bindings.PlanarTrackerState.LOCKED) {
-        smoothedScale = Float.NaN
-        lastSeenRoot = -1L
-        return@collect
-      }
-      val raw = if (status.scale > 0f) status.scale else 1f
-      smoothedScale =
-        if (smoothedScale.isNaN() || status.rootAnchorId != lastSeenRoot) {
-          raw
-        } else {
-          smoothedScale + FOCUS_SCALE_EMA_ALPHA * (raw - smoothedScale)
-        }
-      lastSeenRoot = status.rootAnchorId
-      val scale = smoothedScale
-
-      val existing = focusBaselineRef.get()
-      if (existing == null) {
-        // First lock since startup or a tap: seed from whatever distance
-        // AF converged to while it was still running. Wait for it.
-        val d0 = latestFocusedDistance.value ?: return@collect
-        runCatching {
-          applyFocus(d0)
-          focusBaselineRef.set(FocusBaseline(status.rootAnchorId, d0, scale))
-          heldFocusDiopters.set(d0)
-          focusLockedRef.set(true)
-          Log.i(TAG, "focus pinned d0=$d0 s0=$scale root=${status.rootAnchorId}")
-        }.onFailure { Log.w(TAG, "focus pin failed", it) }
-        return@collect
-      }
-
-      val baseline =
-        if (status.rootAnchorId != existing.rootAnchorId) {
-          val held = heldFocusDiopters.get() ?: existing.refDiopters
-          FocusBaseline(status.rootAnchorId, held, scale).also {
-            focusBaselineRef.set(it)
-            Log.i(TAG, "focus re-baseline root=${status.rootAnchorId} held=$held s0=$scale")
-          }
-        } else {
-          existing
-        }
-
-      val target =
-        (baseline.refDiopters * scale / baseline.refScale).coerceIn(0f, minFocusDiopters)
-      val prev = heldFocusDiopters.get()
-      if (prev == null || kotlin.math.abs(target - prev) > FOCUS_UPDATE_DEADBAND_DIOPTERS) {
-        val nowMs = android.os.SystemClock.uptimeMillis()
-        if (nowMs - lastFocusUpdateMs >= FOCUS_UPDATE_MIN_INTERVAL_MS) {
-          lastFocusUpdateMs = nowMs
-          runCatching {
-            applyFocus(target)
-            heldFocusDiopters.set(target)
-          }.onFailure { Log.w(TAG, "focus steer failed", it) }
-        }
-      }
-    }
+  val preview = remember { Preview.Builder().build() }
+  var closed by remember { mutableStateOf(false) }
+  fun closeCamera() {
+    if (closed) return
+    closed = true
+    onClose()
   }
+  BackHandler { closeCamera() }
 
-  // Push language config into the tracker whenever it changes. The
-  // pipeline only diffs the call internally if the codes/auto flag
-  // actually change, so calling once per real change is safe and cheap.
-  LaunchedEffect(liveOcrEngine, from.code, to.code) {
-    liveOcrEngine.setLanguages(from, to, false)
-  }
-
-  // Tap-to-focus = fresh-start intent. The GL thread doesn't see the
-  // tap; bump the tracker generation here so any in-flight async job
-  // bails at its next gen-check.
-  LaunchedEffect(liveOcrEngine, cropFocusNormalized) {
-    liveOcrEngine.resetTracker()
-  }
-
-  val liveSurfaceView =
-    remember { LiveGlSurfaceView(context).apply { keepScreenOn = true } }
-
-  // Hand the tracker pointer + per-frame result callback to the GL
-  // thread. The GL render loop, driven by `SurfaceTexture.onFrameAvailable`
-  // from CameraX's `Preview`, calls `LivePipelineJni.processFrameGl`
-  // directly with this pointer and forwards the packed result here so
-  // the debug pill stays in sync.
-  DisposableEffect(liveSurfaceView, liveOcrEngine) {
-    liveSurfaceView.pipelinePtr = liveOcrEngine.pipelinePtr
-    liveSurfaceView.onFrameResult = { packed -> liveOcrEngine.onFrameResult(packed) }
-    onDispose {
-      liveSurfaceView.pipelinePtr = 0L
-      liveSurfaceView.onFrameResult = null
-    }
-  }
-
-  DisposableEffect(liveSurfaceView) {
+  DisposableEffect(previewView) {
     val scaleDetector =
       ScaleGestureDetector(
         context,
@@ -598,36 +299,8 @@ private fun CameraSurface(
         object : GestureDetector.SimpleOnGestureListener() {
           override fun onSingleTapUp(e: MotionEvent): Boolean {
             focusPoint = Offset(e.x, e.y)
-            val viewW = liveSurfaceView.width.toFloat().coerceAtLeast(1f)
-            val viewH = liveSurfaceView.height.toFloat().coerceAtLeast(1f)
-            cropFocusNormalized =
-              Offset(
-                (e.x / viewW).coerceIn(0f, 1f),
-                (e.y / viewH).coerceIn(0f, 1f),
-              )
             val cam = camera ?: return true
-            // If the tracker-driven lock is currently pinning focus via
-            // Camera2 interop (AF_MODE=OFF + steered LENS_FOCUS_DISTANCE),
-            // startFocusAndMetering would be silently overridden on the
-            // next capture request. Clear the interop bundle first, drop
-            // the latched distance and the scale baseline so the focus
-            // controller waits for AF to re-converge at the tapped point
-            // before re-seeding, and reset the lock flag.
-            if (focusLockedRef.getAndSet(false)) {
-              runCatching {
-                Camera2CameraControl.from(cam.cameraControl).captureRequestOptions =
-                  CaptureRequestOptions.Builder().build()
-              }.onFailure { Log.w(TAG, "clear interop options failed", it) }
-              latestFocusedDistance.value = null
-              focusBaselineRef.set(null)
-              heldFocusDiopters.set(null)
-            }
-            // Without a PreviewView there's no built-in
-            // MeteringPointFactory, so we hand-build one against the
-            // surface dimensions. Normalised coords are in [0, 1] over
-            // (viewW × viewH); the factory maps that to the camera's
-            // active sensor region under the hood.
-            val factory = SurfaceOrientedMeteringPointFactory(viewW, viewH)
+            val factory = previewView.meteringPointFactory
             val point = factory.createPoint(e.x, e.y)
             val action =
               FocusMeteringAction
@@ -639,17 +312,18 @@ private fun CameraSurface(
           }
         },
       )
-    liveSurfaceView.setOnTouchListener { _, event ->
+    previewView.setOnTouchListener { _, event ->
       scaleDetector.onTouchEvent(event)
       tapDetector.onTouchEvent(event)
       true
     }
-    onDispose { liveSurfaceView.setOnTouchListener(null) }
+    onDispose { previewView.setOnTouchListener(null) }
   }
 
   val hostView = LocalView.current
-  DisposableEffect(lifecycleOwner, liveSurfaceView, hostView) {
+  DisposableEffect(lifecycleOwner, previewView, hostView) {
     val displays = context.getSystemService(DisplayManager::class.java)
+    closed = false
     var disposed = false
     var boundProvider: ProcessCameraProvider? = null
 
@@ -657,7 +331,6 @@ private fun CameraSurface(
       val rotation = hostView.display?.rotation ?: return
       imageCapture.targetRotation = rotation
       preview.targetRotation = rotation
-      camera?.cameraInfo?.let { liveSurfaceView.setCameraOrientationDegrees(it.getSensorRotationDegrees(rotation)) }
     }
 
     // A half turn can change the display rotation without recreating the activity.
@@ -671,18 +344,10 @@ private fun CameraSurface(
     displays?.registerDisplayListener(listener, null)
     val providerFuture = ProcessCameraProvider.getInstance(context)
     providerFuture.addListener({
-      if (disposed) return@addListener
+      if (disposed || closed) return@addListener
       try {
         val provider = providerFuture.get()
-        // CameraX `Preview` writes camera frames into the GL surface
-        // view's SurfaceTexture (GL_TEXTURE_EXTERNAL_OES). The render
-        // thread, woken by SurfaceTexture.onFrameAvailable, GPU-renders
-        // canonical luma for the tracker and composites the same
-        // external texture + overlay into the EGL surface. One camera
-        // consumer; no `ImageAnalysis` stream, no per-frame CPU bytes.
-        preview.setSurfaceProvider(cameraSurfaceExecutor) { request ->
-          liveSurfaceView.provideSurfaceRequest(request, cameraSurfaceExecutor)
-        }
+        preview.setSurfaceProvider(previewView.surfaceProvider)
         val boundCamera =
           provider.bindToLifecycle(
             lifecycleOwner,
@@ -696,11 +361,14 @@ private fun CameraSurface(
         updateRotation()
       } catch (e: Exception) {
         Log.e(TAG, "Failed to bind camera", e)
+        Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
       }
     }, mainExecutor)
 
     onDispose {
       disposed = true
+      closed = true
+      camera = null
       displays?.unregisterDisplayListener(listener)
       boundProvider?.unbind(imageCapture, preview)
     }
@@ -710,33 +378,12 @@ private fun CameraSurface(
     cameraControl?.enableTorch(torchOn && hasFlashUnit)
   }
 
-  Box(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .onSizeChanged { previewSizePx = it },
-  ) {
-    // Single surface for both camera pixels and overlay. The engine
-    // composites them in Rust per analyzer frame and we blit the
-    // result; no two-surface drift possible. When the live overlay is
-    // off (toggled by the user or unavailable because OCR models for
-    // this language aren't installed), the engine still receives
-    // frames and composites camera-only — the tracker is held in
-    // SUPPRESSED so no acquire/refresh worker runs.
-    AndroidView(
-      factory = { liveSurfaceView },
-      modifier = Modifier.fillMaxSize(),
-      update = { },
-    )
-
-    if (DEBUG_SHOW_TRACKER_STATUS) {
-      val status by liveOcrEngine.trackerStatus.collectAsState()
-      TrackerStatusPill(status)
-    }
+  Box(Modifier.fillMaxSize()) {
+    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 
     val indicatorSizeDp = 72.dp
     val indicatorRadiusPx =
-      with(androidx.compose.ui.platform.LocalDensity.current) {
+      with(LocalDensity.current) {
         (indicatorSizeDp / 2).toPx()
       }
     focusPoint?.let { pt ->
@@ -779,45 +426,41 @@ private fun CameraSurface(
       torchOn = torchOn,
       hasFlashUnit = hasFlashUnit,
       onTorchToggle = { torchOn = !torchOn },
-      liveOverlayOn = liveOverlayOn,
-      liveOverlayAvailable = hasPaddleOcrModels,
-      onLiveOverlayToggle = {
-        if (!hasPaddleOcrModels) {
-          Toast
-            .makeText(
-              context,
-              context.getString(R.string.camera_need_ocr_models),
-              Toast.LENGTH_SHORT,
-            )
-            .show()
-          return@BottomControls
-        }
-        liveOverlayOn = !liveOverlayOn
-        if (!liveOverlayOn) liveOcrEngine.clear()
-      },
-      isCapturing = isCapturing,
+      onClose = ::closeCamera,
+      isCapturing = isCapturing || camera == null || closed,
       onCapture = {
-        if (isCapturing) return@BottomControls
+        if (isCapturing || closed || camera == null) return@BottomControls
         isCapturing = true
-        val outputFile = File.createTempFile("camera_capture_", ".jpg", context.cacheDir)
+        val outputFile = runCatching { File.createTempFile("camera_capture_", ".jpg", context.cacheDir) }
+          .getOrElse {
+            isCapturing = false
+            Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
+            return@BottomControls
+          }
         val outputOptions = ImageCapture.OutputFileOptions.Builder(outputFile).build()
         imageCapture.takePicture(
           outputOptions,
           mainExecutor,
           object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+              if (closed || !lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                outputFile.delete()
+                isCapturing = false
+                return
+              }
               val uri =
                 FileProvider.getUriForFile(
                   context,
                   "${context.packageName}.fileprovider",
                   outputFile,
                 )
-              isCapturing = false
+              closed = true
               onImageCaptured(uri)
             }
 
             override fun onError(exception: ImageCaptureException) {
               Log.e(TAG, "Image capture failed", exception)
+              if (!closed) Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
               outputFile.delete()
               isCapturing = false
             }
@@ -914,9 +557,7 @@ private fun BottomControls(
   torchOn: Boolean,
   hasFlashUnit: Boolean,
   onTorchToggle: () -> Unit,
-  liveOverlayOn: Boolean,
-  liveOverlayAvailable: Boolean,
-  onLiveOverlayToggle: () -> Unit,
+  onClose: () -> Unit,
   isCapturing: Boolean,
   onCapture: () -> Unit,
   modifier: Modifier = Modifier,
@@ -940,9 +581,11 @@ private fun BottomControls(
       )
     }
 
+    val shutterLabel = stringResource(R.string.a11y_source_camera)
     Box(
       modifier =
         Modifier
+          .semantics { contentDescription = shutterLabel }
           .size(72.dp)
           .clip(CircleShape)
           .border(4.dp, Color.White, CircleShape)
@@ -952,67 +595,8 @@ private fun BottomControls(
           .clickable(enabled = !isCapturing, onClick = onCapture),
     )
 
-    IconButton(onClick = onLiveOverlayToggle) {
-      Icon(
-        painter = painterResource(R.drawable.auto_awesome),
-        contentDescription =
-          if (liveOverlayOn) {
-            stringResource(
-              R.string.a11y_live_overlay_on,
-            )
-          } else {
-            stringResource(R.string.a11y_live_overlay_off)
-          },
-        tint =
-          when {
-            !liveOverlayAvailable -> Color.White.copy(alpha = 0.25f)
-            liveOverlayOn -> Color.White
-            else -> Color.White.copy(alpha = 0.4f)
-          },
-      )
+    IconButton(onClick = onClose) {
+      Icon(painterResource(R.drawable.cancel), stringResource(R.string.common_cancel), tint = Color.White)
     }
-  }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.BoxScope.TrackerStatusPill(status: dev.davidv.translator.TrackerStatus) {
-  val (color, label) =
-    when (status.state) {
-      uniffi.bindings.PlanarTrackerState.IDLE ->
-        androidx.compose.ui.graphics.Color(0xCC444444) to "IDLE"
-      uniffi.bindings.PlanarTrackerState.ACQUIRING ->
-        androidx.compose.ui.graphics.Color(0xCCB58900) to "ACQUIRING"
-      uniffi.bindings.PlanarTrackerState.LOCKED ->
-        androidx.compose.ui.graphics.Color(0xCC2AA198) to "LOCKED"
-      uniffi.bindings.PlanarTrackerState.LOST ->
-        androidx.compose.ui.graphics.Color(0xCCDC322F) to "LOST"
-    }
-  // Format: STATE | anchor#N inliers | det=D rec_ok=K rec_empty=M pending=P
-  val detPart =
-    if (status.lastAcquireDet < 0) {
-      ""
-    } else {
-      " | det=${status.lastAcquireDet} rec_ok=${status.lastAcquireRecOk} rec_empty=${status.lastAcquireRecEmpty} pending=${status.lastAcquirePending}"
-    }
-  val anchorPart =
-    if (status.anchorId == 0L) {
-      ""
-    } else {
-      " | a#${status.anchorId} inl=${status.inliers}"
-    }
-  val text = "$label$anchorPart$detPart"
-  androidx.compose.foundation.layout.Box(
-    modifier =
-      androidx.compose.ui.Modifier
-        .align(androidx.compose.ui.Alignment.TopStart)
-        .padding(top = 56.dp, start = 8.dp)
-        .background(color, shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-        .padding(horizontal = 8.dp, vertical = 4.dp),
-  ) {
-    androidx.compose.material3.Text(
-      text = text,
-      color = androidx.compose.ui.graphics.Color.White,
-      style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-    )
   }
 }

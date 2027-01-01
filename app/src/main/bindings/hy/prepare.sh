@@ -15,6 +15,7 @@ fetch() {
 }
 fetch translator https://codeload.github.com/DavidVentura/translator-rs/tar.gz/e0ceb1c17319ab778552e5ff8aa1d1e051e94a3a e43d2bfd1ace6b5320be948841a2da2d7a17c128b6209223e1a231de20d3e2e3
 fetch llama https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v1.3.0 dd8df5a3c2ce85d42f6a5fbaedfaac9211916fa39c1ed5b2ddf34bbc6b1f097c
+patch -d upstream/llama -p1 --batch < q2_0c.patch
 patch -d upstream/translator -p1 --batch < translator.patch
 cp engine.rs upstream/translator/crates/translator-translate/src/bergamot.rs
 cp languages.json upstream/translator/crates/translator-core/src/hy_languages.json

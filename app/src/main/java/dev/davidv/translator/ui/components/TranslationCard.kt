@@ -56,14 +56,15 @@ fun TranslationCard(
   body: @Composable () -> Unit,
 ) {
   val dimens = AppLayout.dimens
+  val horizontal = dev.davidv.translator.ui.theme.LocalCardHorizontalDimens.current ?: dimens
   AppCard(modifier = modifier) {
     Column(
       modifier =
         Modifier
           .fillMaxSize()
           .padding(
-            start = dimens.cardPaddingStart,
-            end = dimens.cardPaddingEnd,
+            start = horizontal.cardPaddingStart,
+            end = horizontal.cardPaddingEnd,
             top = dimens.cardPaddingTop,
             bottom = dimens.cardPaddingBottom,
           ),
@@ -100,7 +101,7 @@ fun TranslationCard(
           Modifier
             .fillMaxWidth()
             .weight(1f)
-            .padding(end = dimens.cardBodyPaddingEnd, top = dimens.cardBodyPaddingTop),
+            .padding(end = horizontal.cardBodyPaddingEnd, top = dimens.cardBodyPaddingTop),
       ) {
         if (listeningPrompt == null) {
           body()
@@ -120,7 +121,7 @@ fun TranslationCard(
           color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
         // Match the body insets so a centered microphone lines up with the card.
-        Box(Modifier.fillMaxWidth().padding(end = dimens.cardPaddingStart - dimens.cardPaddingEnd)) {
+        Box(Modifier.fillMaxWidth().padding(end = horizontal.cardPaddingStart - horizontal.cardPaddingEnd)) {
           footer()
         }
       }

@@ -1,6 +1,11 @@
 package dev.davidv.translator.ui.screens
 
-import android.app.DatePickerDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -50,6 +55,11 @@ internal fun historyDayRange(date: Int, zone: TimeZone): LongRange {
   return start until calendar.timeInMillis
 }
 
+internal fun resolveHistoryDate(selected: Int, today: Int, recorded: Set<Int>): Int {
+  val requested = if (selected == HISTORY_TODAY) today else selected
+  return if (requested == HISTORY_ALL || requested in recorded) requested else recorded.maxOrNull() ?: HISTORY_ALL
+}
+
 internal data class HistoryClock(val today: Int, val zone: TimeZone)
 
 @Composable
@@ -71,11 +81,11 @@ internal fun rememberHistoryClock(): HistoryClock {
   return clock
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistoryDateMenu(selected: Int, today: Int, onSelect: (Int) -> Unit) {
+internal fun HistoryDateMenu(selected: Int, today: Int, dates: Set<Int>, onSelect: (Int) -> Unit) {
   var expanded by remember { mutableStateOf(false) }
   var picking by rememberSaveable { mutableStateOf(false) }
-  val context = LocalContext.current
   val todayLabel = stringResource(R.string.home_history_today)
   val allLabel = stringResource(R.string.home_history_all_dates)
   val label = when (selected) {
@@ -86,12 +96,12 @@ internal fun HistoryDateMenu(selected: Int, today: Int, onSelect: (Int) -> Unit)
   Box {
     FilterChip(
       selected = selected != HISTORY_ALL,
-      onClick = { expanded = true },
+      enabled = dates.isNotEmpty(), onClick = { expanded = true },
       label = { Text(label) },
       trailingIcon = { Icon(painterResource(R.drawable.expandmore), contentDescription = null) },
     )
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      DropdownMenuItem(text = { Text(todayLabel) }, onClick = {
+      DropdownMenuItem(enabled = today in dates, text = { Text(todayLabel) }, onClick = {
         expanded = false
         onSelect(HISTORY_TODAY)
       })
@@ -105,21 +115,38 @@ internal fun HistoryDateMenu(selected: Int, today: Int, onSelect: (Int) -> Unit)
       })
     }
   }
-  if (picking) {
-    DisposableEffect(context, selected, today) {
-      val initial = if (selected > 0) selected else today
-      val dialog = DatePickerDialog(context, { _, year, month, day ->
-        picking = false
-        val date = historyDate(year, month, day)
-        onSelect(if (date == today) HISTORY_TODAY else date)
-      }, initial / 10000, initial / 100 % 100 - 1, initial % 100)
-      dialog.datePicker.maxDate = System.currentTimeMillis()
-      dialog.setOnDismissListener { picking = false }
-      dialog.show()
-      onDispose {
-        dialog.setOnDismissListener(null)
-        dialog.dismiss()
+  if (picking && dates.isNotEmpty()) {
+    // Material represents calendar days as UTC midnights. Entries were grouped in local time.
+    val utc = remember { TimeZone.getTimeZone("UTC") }
+    val allowed = remember(dates) {
+      val days = dates.mapTo(hashSetOf()) { historyDayRange(it, utc).first }
+      val years = dates.mapTo(hashSetOf()) { it / 10000 }
+      object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in days
+        override fun isSelectableYear(year: Int) = year in years
       }
+    }
+    val initial = selected.takeIf { it in dates } ?: dates.maxOrNull() ?: return
+    androidx.compose.runtime.key(dates) {
+      val state = rememberDatePickerState(
+        initialSelectedDateMillis = historyDayRange(initial, utc).first,
+        selectableDates = allowed,
+      )
+      val chosen = state.selectedDateMillis?.let { historyDateAt(it, utc) }?.takeIf { it in dates }
+      DatePickerDialog(
+        onDismissRequest = { picking = false },
+        confirmButton = {
+          TextButton(enabled = chosen != null, onClick = {
+            if (chosen != null) {
+              onSelect(if (chosen == today) HISTORY_TODAY else chosen)
+              picking = false
+            }
+          }) { Text(stringResource(R.string.common_ok)) }
+        },
+        dismissButton = {
+          TextButton(onClick = { picking = false }) { Text(stringResource(R.string.common_cancel)) }
+        },
+      ) { DatePicker(state = state, showModeToggle = false) }
     }
   }
 }

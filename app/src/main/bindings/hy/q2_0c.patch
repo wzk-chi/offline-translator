@@ -1,0 +1,128 @@
+--- a/ggml/include/ggml.h
++++ b/ggml/include/ggml.h
+@@ -261,4 +261,5 @@
+         GGML_TYPE_Q2_0    = 42,
+         GGML_TYPE_F8_E4M3 = 43,
++        GGML_TYPE_Q2_0C   = 45, // AngelSlim Hy-MT3 GGUF tensor ID
+         GGML_TYPE_PTQ1_0  = 143, // ternary, group 128
+         GGML_TYPE_COUNT   = 144,
+--- a/ggml/src/ggml-common.h
++++ b/ggml/src/ggml-common.h
+@@ -204,4 +204,11 @@
+ } block_q1_0;
+ static_assert(sizeof(block_q1_0) == sizeof(ggml_half) + QK1_0 / 8, "wrong q1_0 block size/padding");
++
++#define QK2_0C 512
++typedef struct {
++    ggml_half d;
++    uint8_t qs[QK2_0C / 4];
++} block_q2_0c;
++static_assert(sizeof(block_q2_0c) == 130, "wrong q2_0c block layout");
+ 
+ #define QK2_0 64
+--- a/ggml/src/ggml.c
++++ b/ggml/src/ggml.c
+@@ -637,4 +637,17 @@
+ #endif
+ 
++}
++
++// Inference only. Each byte stores four consecutive weights, low bits first.
++static void hy_q2_0c_to_float(const void * src, float * dst, int64_t n) {
++    const block_q2_0c * x = src;
++    GGML_ASSERT(n % QK2_0C == 0);
++    for (int64_t i = 0; i < n / QK2_0C; ++i) {
++        const float d = GGML_FP16_TO_FP32(x[i].d);
++        for (int j = 0; j < QK2_0C; ++j) {
++            const int code = (x[i].qs[j / 4] >> (2 * (j % 4))) & 3;
++            *dst++ = (2 * code - 3) * d;
++        }
++    }
+ }
+ 
+@@ -691,4 +704,11 @@
+         .to_float                 = (ggml_to_float_t) dequantize_row_q1_0,
+         .from_float_ref           = (ggml_from_float_t) quantize_row_q1_0_ref,
++    },
++    [GGML_TYPE_Q2_0C] = {
++        .type_name = "q2_0c",
++        .blck_size = QK2_0C,
++        .type_size = sizeof(block_q2_0c),
++        .is_quantized = true,
++        .to_float = hy_q2_0c_to_float,
+     },
+     [GGML_TYPE_Q2_0] = {
+--- a/ggml/src/ggml-quants.c
++++ b/ggml/src/ggml-quants.c
+@@ -5728,4 +5728,8 @@
+                 VALIDATE_ROW_DATA_D_F16_IMPL(block_q1_0, data, nb);
+             } break;
++        case GGML_TYPE_Q2_0C:
++            {
++                VALIDATE_ROW_DATA_D_F16_IMPL(block_q2_0c, data, nb);
++            } break;
+         case GGML_TYPE_Q2_0:
+             {
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -215,4 +215,50 @@
+ #include <TargetConditionals.h>
+ #endif
++
++#if defined(__aarch64__)
++#include <arm_neon.h>
++#endif
++
++// One 512-weight block shares its scale across two Q8_K activation blocks.
++static int hy_dot_half(const uint8_t * packed, const int8_t * values) {
++#if defined(__aarch64__)
++    int32x4_t sum = vdupq_n_s32(0);
++    for (int i = 0; i < QK_K / 4; i += 16) {
++        uint8x16_t bits = vld1q_u8(packed + i);
++        const int8x16x4_t v = vld4q_s8(values + 4 * i);
++        for (int j = 0; j < 4; ++j) {
++            const uint8x16_t codes = vandq_u8(bits, vdupq_n_u8(3));
++            const int8x16_t w = vsubq_s8(vreinterpretq_s8_u8(vshlq_n_u8(codes, 1)), vdupq_n_s8(3));
++            int16x8_t p = vmull_s8(vget_low_s8(w), vget_low_s8(v.val[j]));
++            p = vmlal_high_s8(p, w, v.val[j]);
++            sum = vpadalq_s16(sum, p);
++            bits = vshrq_n_u8(bits, 2);
++        }
++    }
++    return vaddvq_s32(sum);
++#else
++    int sum = 0;
++    for (int i = 0; i < QK_K; ++i) {
++        const int code = (packed[i / 4] >> (2 * (i % 4))) & 3;
++        sum += (2 * code - 3) * values[i];
++    }
++    return sum;
++#endif
++}
++
++static void hy_q2_0c_dot(int n, float * result, size_t bs, const void * vx, size_t bx,
++                          const void * vy, size_t by, int nrc) {
++    (void) bs; (void) bx; (void) by;
++    GGML_ASSERT(nrc == 1 && n % QK2_0C == 0);
++    const block_q2_0c * x = vx;
++    const block_q8_K * y = vy;
++    float sum = 0;
++    for (int i = 0; i < n / QK2_0C; ++i, y += 2) {
++        const int lo = hy_dot_half(x[i].qs, y[0].qs);
++        const int hi = hy_dot_half(x[i].qs + QK_K / 4, y[1].qs);
++        sum += GGML_FP16_TO_FP32(x[i].d) * (lo * y[0].d + hi * y[1].d);
++    }
++    *result = sum;
++}
+ 
+ static const struct ggml_type_traits_cpu type_traits_cpu[GGML_TYPE_COUNT] = {
+@@ -234,4 +280,9 @@
+         .vec_dot_type             = GGML_TYPE_Q8_0,
+         .nrows                    = 1,
++    },
++    [GGML_TYPE_Q2_0C] = {
++        .vec_dot = hy_q2_0c_dot,
++        .vec_dot_type = GGML_TYPE_Q8_K,
++        .nrows = 1,
+     },
+     [GGML_TYPE_Q2_0] = {

@@ -346,12 +346,19 @@ class LanguageCatalog private constructor(
       maxImageSize.toUInt(),
     )
 
-  @Throws(CatalogException::class)
-  fun retranslateImagePlan(
+  private suspend fun <T> imageRequest(call: (uniffi.bindings.HyRequest) -> T): T =
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+      val request = uniffi.bindings.HyRequest()
+      continuation.invokeOnCancellation { request.cancel() }
+      if (continuation.isActive) continuation.resumeWith(runCatching { call(request) })
+    }
+
+  suspend fun retranslateImagePlan(
     prepared: uniffi.translator_core.PreparedImageOverlay,
     from: Language,
     to: Language,
-  ): uniffi.translator_core.PreparedImageOverlay = handle.retranslateImagePlan(prepared, from.code, to.code)
+  ): uniffi.translator_core.PreparedImageOverlay =
+    imageRequest { handle.retranslateImagePlan(prepared, from.code, to.code, it) }
 
   @Throws(CatalogException::class)
   fun ocrImageDetect(
@@ -360,7 +367,7 @@ class LanguageCatalog private constructor(
   ): List<uniffi.translator_core.DetectedTextBox> = img.detect(handle, maxImageSize.toUInt())
 
   @Throws(CatalogException::class)
-  fun ocrImagePlan(
+  suspend fun ocrImagePlan(
     img: uniffi.bindings.OcrImage,
     maxImageSize: Int,
     sourceSelection: uniffi.translator_core.OcrSourceSelection,
@@ -370,16 +377,19 @@ class LanguageCatalog private constructor(
     backgroundMode: BackgroundMode,
     detection: List<uniffi.translator_core.DetectedTextBox>?,
   ): uniffi.translator_core.RecognizedImageOverlay =
-    img.ocr(
-      handle,
-      maxImageSize.toUInt(),
-      sourceSelection,
-      to.code,
-      minConfidence.toUInt(),
-      readingOrder,
-      backgroundMode,
-      detection,
-    )
+    imageRequest { request ->
+      img.ocr(
+        handle,
+        maxImageSize.toUInt(),
+        sourceSelection,
+        to.code,
+        minConfidence.toUInt(),
+        readingOrder,
+        backgroundMode,
+        detection,
+        request,
+      )
+    }
 
   @Throws(CatalogException::class)
   fun ocrImageRenderInto(
@@ -391,14 +401,15 @@ class LanguageCatalog private constructor(
   ): List<uniffi.translator_core.PositionedWord> = img.renderInto(plan, to.code, minFontSizePx, dstAddr.toULong())
 
   @Throws(CatalogException::class)
-  fun ocrImageRetranslateInto(
+  suspend fun ocrImageRetranslateInto(
     img: uniffi.bindings.OcrImage,
     plan: uniffi.translator_core.PreparedImageOverlay,
     from: Language,
     to: Language,
     minFontSizePx: Float,
     dstAddr: Long,
-  ): uniffi.bindings.RetranslateResult = img.retranslateInto(handle, plan, from.code, to.code, minFontSizePx, dstAddr.toULong())
+  ): uniffi.bindings.RetranslateResult =
+    imageRequest { img.retranslateInto(handle, plan, from.code, to.code, minFontSizePx, dstAddr.toULong(), it) }
 
   /** Internal accessor for the raw uniffi `CatalogHandle`. The live-
    *  overlay pipeline constructor takes this so it can hold an Arc to

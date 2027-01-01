@@ -259,7 +259,7 @@ class TranslatorAccessibilityService : AccessibilityService() {
 
   fun showLanguagePicker(side: OverlayLanguageSide) {
     val availability = LanguageAvailabilityState.of(catalogRepository.catalog.value)
-    val languages = overlayPickerLanguages(availability, languageMetadataManager.metadata.value, side)
+    val languages = overlayPickerLanguages(availability.forPicker(settingsManager.settings.value.downloadedLanguagesOnly), languageMetadataManager.metadata.value, side)
     ui.showLanguagePicker(side, selection, languages) { applySelection(it) }
   }
 

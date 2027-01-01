@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -412,6 +413,9 @@ fun TranslatorApp(
   val settings by viewModel.settingsManager.settings.collectAsState()
   val languageMetadata by viewModel.languageMetadataManager.metadata.collectAsState()
   val languageState by viewModel.languageStateManager.languageState.collectAsState()
+  val pickerLanguages = remember(languageState, settings.downloadedLanguagesOnly) {
+    languageState.forPicker(settings.downloadedLanguagesOnly)
+  }
   val downloadManager = (context.applicationContext as dev.davidv.translator.TranslatorApplication).downloadManager
   val downloadState = downloadManager.state.collectAsState()
   // Progress for unrelated language packs must not recompose the conversation.
@@ -463,8 +467,8 @@ fun TranslatorApp(
         canTranslate = viewModel.languageStateManager::canTranslate,
         initialFrom = if (conversationSide == ConversationSide.UPPER) docSelection.target else docSelection.source,
         initialTo = if (conversationSide == ConversationSide.UPPER) docSelection.source else docSelection.target,
-        sourceLanguages = languageState.sourceLanguages(),
-        targetLanguages = languageState.targetLanguages(),
+        sourceLanguages = pickerLanguages.sourceLanguages(),
+        targetLanguages = pickerLanguages.targetLanguages(),
         languageMetadata = languageMetadata,
         defaultTranslatePdfImages = settings.translatePdfImages,
         onDismiss = viewModel.documents::dismissPending,
@@ -608,6 +612,7 @@ fun TranslatorApp(
               Modifier
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(vertical = 8.dp)
             } else {
               Modifier
@@ -652,6 +657,11 @@ fun TranslatorApp(
         Box(
           modifier =
             Modifier
+              .heightIn(min = when {
+                !isReadonlyPopup -> 0.dp
+                settings.onlyShowOutputOnReadonlyModal -> 152.dp
+                else -> 284.dp
+              })
               .fillMaxHeight(heightFactor)
               .fillMaxWidth(widthFactor)
               .then(
@@ -868,8 +878,8 @@ fun TranslatorApp(
               val adblockReady by app.adblockManager.ready.collectAsState()
               SettingsScreen(
                 settings = settings,
-                sourceLanguages = languageState.sourceLanguages(),
-                targetLanguages = languageState.targetLanguages(),
+                sourceLanguages = pickerLanguages.sourceLanguages(),
+                targetLanguages = pickerLanguages.targetLanguages(),
                 catalog = catalog,
                 adblockDownload = adblockDownload,
                 onDownloadAdblockSupport = { downloadManager.enqueue(DownloadRequest.Support(SupportKind.ADBLOCK)) },
@@ -905,11 +915,9 @@ fun TranslatorApp(
                   from = currentFrom,
                   to = currentTo,
                   canSwap = liveCatalog.canSwapLanguages(currentFrom, currentTo),
-                  languageState = languageState,
+                  languageState = pickerLanguages,
                   languageMetadata = languageMetadata,
                   onMessage = { viewModel.handleMessage(it.forInputSide(conversationSide)) },
-                  liveOverlayDefaultEnabled = settings.liveCameraOverlayEnabled,
-                  catalog = liveCatalog,
                   // Opened from the launcher shortcut the camera is the root, so leaving it exits the
                   // app and a capture has to bring main up in its place.
                   onClose = {

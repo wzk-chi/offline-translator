@@ -53,6 +53,12 @@ data class LanguageAvailabilityState(
 
   fun allLanguages(): List<Language> = all
 
+  // Restrict picker candidates only. Existing pairs and the download catalog stay usable.
+  fun forPicker(downloadedOnly: Boolean): LanguageAvailabilityState =
+    if (!downloadedOnly) this else copy(availableLanguages = availableLanguages.filter {
+      with(it.availability) { asrFiles || dictionaryFiles || ttsFiles }
+    })
+
   private fun isSource(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasToEnglish
   private fun isTarget(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasFromEnglish
 

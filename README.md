@@ -33,7 +33,7 @@ The [text language map](app/src/main/bindings/hy/languages.json) lists 102 langu
 
 ## Tech
 
-- Translation uses [Tencent Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) with [community quantization](https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF) for Light.
+- Translation uses [Tencent Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) with [AngelSlim 2-bit](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF) by default and [community quantization](https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF) for Light.
 - OCR models are [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - Automatic language detection is done via [cld2](https://github.com/CLD2Owners/cld2)
 - Dictionary is based on data from Wiktionary, exported by [Kaikki](https://kaikki.org/)

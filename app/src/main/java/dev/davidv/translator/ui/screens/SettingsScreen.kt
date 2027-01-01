@@ -518,6 +518,22 @@ fun SettingsScreen(
 
           Row(
             modifier = Modifier.fillMaxWidth().toggleable(
+              value = settings.downloadedLanguagesOnly,
+              role = Role.Switch,
+              onValueChange = { checked -> onSettingsChange { it.copy(downloadedLanguagesOnly = checked) } },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.settings_downloaded_languages_only),
+              style = MaterialTheme.typography.bodyMedium,
+              modifier = Modifier.weight(1f),
+            )
+            Switch(checked = settings.downloadedLanguagesOnly, onCheckedChange = null)
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
               value = settings.lockPortrait,
               role = Role.Switch,
               onValueChange = { checked -> onSettingsChange { it.copy(lockPortrait = checked) } },
@@ -1283,25 +1299,6 @@ fun SettingsScreen(
                 checked = settings.translatePdfImages,
                 onCheckedChange = { checked ->
                   onSettingsChange { it.copy(translatePdfImages = checked) }
-                },
-              )
-            }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = stringResource(R.string.settings_camera_live_default),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-              )
-              Switch(
-                checked = settings.liveCameraOverlayEnabled,
-                onCheckedChange = { checked ->
-                  onSettingsChange { it.copy(liveCameraOverlayEnabled = checked) }
                 },
               )
             }

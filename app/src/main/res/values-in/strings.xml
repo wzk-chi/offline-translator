@@ -104,7 +104,8 @@
     <string name="langsel_auto">✨ Otomatis</string>
     <string name="dict_also_as">Juga sebagai:</string>
     <!-- camera / browser / screen translate -->
-    <string name="camera_permission_rationale">Izin kamera diperlukan untuk terjemahan langsung.</string>
+    <string name="camera_permission_rationale">Izinkan akses kamera untuk memotret teks yang ingin diterjemahkan.</string>
+    <string name="camera_capture_failed">Gagal mengambil foto. Coba lagi.</string>
     <string name="camera_need_ocr_models">Kamu perlu mengunduh model pengenalan teks (untuk gambar) untuk bahasa ini</string>
     <string name="browser_page_language_missing">Halaman ini dalam bahasa %1$s, yang belum terpasang</string>
     <string name="browser_no_source_language">Tidak ada bahasa sumber yang tersedia. Pasang satu dari layar utama terlebih dahulu, atau tetapkan bahasa sumber bawaan di pengaturan.</string>

@@ -42,6 +42,21 @@ class OverlayLanguageSelectionTest {
 
   private fun availability(vararg entries: LanguageAvailabilityEntry) = LanguageAvailabilityState(true, entries.toList())
 
+  @Test
+  fun pickerAcceptsAnyInstalledLanguageResourceExceptOcrAlone() {
+    val base = entry(en).availability
+    val state = availability(
+      entry(en),
+      LanguageAvailabilityEntry(es, base.copy(asrFiles = true)),
+      LanguageAvailabilityEntry(fr, base.copy(dictionaryFiles = true)),
+      LanguageAvailabilityEntry(ja, base.copy(ttsFiles = true)),
+    )
+    val filtered = state.forPicker(AppSettings().downloadedLanguagesOnly)
+    assertEquals(listOf(es, fr, ja), filtered.sourceLanguages())
+    assertEquals(listOf(es, fr, ja), filtered.targetLanguages())
+    assertEquals(listOf(en, es, fr, ja), state.forPicker(false).sourceLanguages())
+  }
+
   private fun fixed(
     source: Language,
     target: Language,

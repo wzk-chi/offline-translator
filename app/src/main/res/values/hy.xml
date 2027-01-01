@@ -1,9 +1,11 @@
 <resources>
+    <string name="hy_compact">Compact</string>
+    <string name="hy_compact_desc">Smallest download. Some translations may be less accurate.</string>
     <string name="hy_light">Light</string>
     <string name="hy_balanced">Balanced</string>
     <string name="hy_quality">High precision</string>
     <string name="hy_light_desc">Uses less storage and memory.</string>
-    <string name="hy_balanced_desc">Recommended for everyday translation.</string>
+    <string name="hy_balanced_desc">For everyday translation.</string>
     <string name="hy_quality_desc">Higher precision, requires more storage.</string>
     <string name="hy_unsupported">Offline translation needs a 64-bit device and app.</string>
     <string name="hy_incomplete">Download incomplete. Resume to try again.</string>
