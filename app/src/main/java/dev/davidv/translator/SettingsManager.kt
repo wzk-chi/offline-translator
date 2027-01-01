@@ -52,7 +52,7 @@ class SettingsManager(
     val defaultSource = prefs.getString("default_source_language", null)?.let(StoredSource::parse) ?: defaults.defaultSource
 
     val catalogIndexUrl =
-      prefs.getString("catalog_index_url", null)
+      prefs.getString("catalog_index_url", null)?.takeUnless { it.endsWith("/index_v7.json") }
         ?: defaults.catalogIndexUrl
 
     val backgroundModeName = prefs.getString("background_mode", null)

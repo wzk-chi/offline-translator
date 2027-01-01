@@ -45,3 +45,18 @@ pub(crate) fn init_logging() {
 
 #[cfg(not(target_os = "android"))]
 pub(crate) fn init_logging() {}
+
+#[uniffi::export]
+pub fn activate_hy_model(base: String, tier: String) -> bool {
+    translator::bergamot::activate(&base, &tier)
+}
+
+#[uniffi::export]
+pub fn release_hy_model(low_memory: bool) {
+    translator::bergamot::release(low_memory)
+}
+
+#[uniffi::export]
+pub fn hy_supports_language(code: String) -> bool {
+    translator::catalog::LanguageCatalog::target_name(&code).is_some()
+}

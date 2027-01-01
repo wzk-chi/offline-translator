@@ -138,6 +138,16 @@ jobs:
       run: |
         echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ci-keystore.jks"
 
+    - name: Prepare pinned translation sources
+      if: inputs.abi == 'all' || matrix.abi == inputs.abi
+      run: |
+        if ! command -v aria2c >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y aria2
+        fi
+        python3 -B tools/check_hy.py
+        bash app/src/main/bindings/hy/prepare.sh
+
     - name: Build ${{ matrix.label }} (${{ inputs.build_type }})
       if: inputs.abi == 'all' || matrix.abi == inputs.abi
       run: |

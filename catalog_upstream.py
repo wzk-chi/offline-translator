@@ -1,4 +1,4 @@
-import sys
+from pathlib import Path
 import time
 
 import catalog_asr
@@ -68,7 +68,6 @@ def add_adblock_packs(catalog: dict) -> None:
         }
 
 
-MODELS_MANIFEST_URL = "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json"
 DICTIONARY_BASE_URL = "https://offline-translator.davidv.dev/dictionaries"
 DICT_VERSION = 1
 
@@ -241,23 +240,6 @@ EXTRA_FILES = {
     "ja": ["mucab.bin"],
 }
 
-# The language list is derived from the translation manifest, so a language with
-# a voice but no translation pair would never reach the catalog and `merge_tts`
-# would drop its voices. These carry TTS (and dictionaries/OCR) with both
-# translation directions absent.
-TTS_ONLY_LANGUAGES = {"ka"}
-
-
-def strip_compression_suffix(filename: str) -> str:
-    if filename.endswith(".gz"):
-        return filename[:-3]
-    return filename
-
-
-def is_experimental_release(release_status: str | None) -> bool:
-    return not (release_status or "").startswith("Release")
-
-
 def select_best_entry(entries: list[dict]) -> dict:
     def rank(entry: dict) -> tuple[int, int]:
         release = RELEASE_STATUS_PRIORITY.get(entry.get("releaseStatus"), 0)
@@ -267,130 +249,13 @@ def select_best_entry(entries: list[dict]) -> dict:
     return max(entries, key=rank)
 
 
-def _entry_files(entry: dict) -> dict:
-    files = {}
-    for manifest_file_type, file_type in MANIFEST_FILE_TYPES.items():
-        file_info = entry["files"].get(manifest_file_type)
-        if file_info is None:
-            continue
-        path = file_info["path"]
-        files[file_type] = {
-            "name": strip_compression_suffix(path.rsplit("/", 1)[-1]),
-            "sizeBytes": 0,
-            "path": path,
-        }
-    return files
-
-
-def pair_variant_entries(entries: list[dict]) -> list[tuple[dict, int]]:
-    """(entry, priority) per shipped variant, lowest priority first.
-
-    A list carrying explicit `priority` is priority variants of ONE model size
-    (our home-trained packs — v1, v2, ...): keep them all, so the app installs
-    the highest and offers it as an upgrade over a lower one already on disk. A
-    list WITHOUT priority is architecture/release variants from upstream
-    (tiny/base/base-memory, Release/Nightly), where select_best_entry picks the
-    single best. We only make one size, so filtering custom models by best is
-    wrong — that would drop the upgrade path.
-    """
-    if any("priority" in entry for entry in entries):
-        ranked = sorted(entries, key=lambda entry: entry.get("priority", 0))
-        return [(entry, entry.get("priority", 0)) for entry in ranked]
-    return [(select_best_entry(entries), 0)]
-
-
-def build_pair_files(manifest: dict) -> dict[tuple[str, str], dict]:
-    pair_files = {}
-
-    for pair_key, entries in manifest["models"].items():
-        variant_entries = pair_variant_entries(entries)
-        primary = variant_entries[-1][0]  # highest priority = the upgrade target
-        src = primary["sourceLanguage"]
-        tgt = primary["targetLanguage"]
-
-        missing_languages = [code for code in (src, tgt) if code not in LANGUAGE_NAMES]
-        if missing_languages:
-            missing = ", ".join(missing_languages)
-            print(
-                f"Skipping model pair {pair_key}: missing language metadata for {missing}",
-                file=sys.stderr,
-            )
-            continue
-
-        pair_files[(src, tgt)] = {
-            "variants": [
-                {"files": _entry_files(entry), "priority": priority}
-                for entry, priority in variant_entries
-            ],
-            "experimental": is_experimental_release(primary.get("releaseStatus")),
-        }
-
-    return pair_files
-
-
-def _variant_direction(files: dict, priority: int) -> dict | None:
-    model = files.get("model")
-    lex = files.get("lex")
-    vocab = files.get("vocab")
-    src_vocab = files.get("srcVocab", vocab)
-    tgt_vocab = files.get("tgtVocab", vocab)
-    if not all([model, lex, src_vocab, tgt_vocab]):
-        return None
-    return {
-        "model": model,
-        "srcVocab": src_vocab,
-        "tgtVocab": tgt_vocab,
-        "lex": lex,
-        "priority": priority,
-    }
-
-
-def build_language_data(pair_files: dict[tuple[str, str], dict]) -> tuple[dict, dict, set[str]]:
-    from_english = {}
-    to_english = {}
-
-    for (src, tgt), pair in pair_files.items():
-        if src != "en" and tgt != "en":
-            continue
-
-        variants = []
-        for variant in pair["variants"]:
-            resolved = _variant_direction(variant["files"], variant["priority"])
-            if resolved is not None:
-                variants.append(resolved)
-
-        if not variants:
-            continue
-
-        entry = {"variants": variants, "experimental": pair["experimental"]}
-
-        if src == "en":
-            from_english[tgt] = entry
-        else:
-            to_english[src] = entry
-
-    all_languages = set(from_english.keys()) | set(to_english.keys()) | {"en"}
-    return from_english, to_english, all_languages
-
-
-def format_direction(entry: dict) -> dict:
-    return {
-        "variants": entry["variants"],
-        "experimental": entry["experimental"],
-    }
-
-
 def build_language_index(
     *,
-    models_manifest: dict,
     dictionary_base_url: str = DICTIONARY_BASE_URL,
     dictionary_version: int = DICT_VERSION,
 ) -> dict:
-    pair_files = build_pair_files(models_manifest)
-    from_english, to_english, all_languages = build_language_data(pair_files)
-
     languages = []
-    for lang_code in sorted(all_languages | TTS_ONLY_LANGUAGES):
+    for lang_code in sorted(LANGUAGE_NAMES):
         if lang_code not in LANGUAGE_NAMES or lang_code not in LANGUAGE_SCRIPTS:
             continue
 
@@ -401,8 +266,6 @@ def build_language_index(
                 "shortName": SHORT_DISPLAY_NAMES.get(lang_code, LANGUAGE_NAMES[lang_code]),
                 "script": LANGUAGE_SCRIPTS[lang_code],
                 "dictionaryCode": DICTIONARY_CODE_OVERRIDES.get(lang_code, lang_code),
-                "toEnglish": format_direction(to_english[lang_code]) if lang_code in to_english else None,
-                "fromEnglish": format_direction(from_english[lang_code]) if lang_code in from_english else None,
                 "extraFiles": EXTRA_FILES.get(lang_code, []),
             }
         )
@@ -410,7 +273,6 @@ def build_language_index(
     return {
         "version": 1,
         "updatedAt": int(time.time()),
-        "translationModelsBaseUrl": models_manifest["baseUrl"].rstrip("/"),
         "dictionaryBaseUrl": dictionary_base_url.rstrip("/"),
         "dictionaryVersion": int(dictionary_version),
         "languages": languages,
@@ -419,7 +281,6 @@ def build_language_index(
 
 def build_source_catalog(
     *,
-    models_manifest: dict,
     dictionary_index: dict,
     voices: dict,
     piper_base_url: str = catalog_tts.PIPER_BASE_URL,
@@ -428,7 +289,6 @@ def build_source_catalog(
     espeak_core_zip_size: int = 0,
 ) -> dict:
     language_index = build_language_index(
-        models_manifest=models_manifest,
         dictionary_version=dictionary_index["version"],
     )
     base_catalog = catalog_base.convert_v1_to_v2(language_index, dictionary_index)
@@ -444,12 +304,62 @@ def build_source_catalog(
     catalog_doc_detect.add_doc_detect_pack(catalog)
     catalog_ppocr.add_ppocr_packs(catalog)
     catalog_asr.add_asr_packs(catalog)
+    # Add text-only variants after resolving the existing auxiliary resources.
+    prompts = catalog_base.load_json(Path(__file__).parent / "app/src/main/bindings/hy/languages.json")
+    scripts = {
+        "km": "Khmr",
+        "my": "Mymr",
+        "bo": "Tibt",
+        "kk": "Arab",
+        "mn": "Mong",
+        "yue": "Hant",
+        "mk": "Cyrl",
+        "ga": "Latn",
+        "gd": "Latn",
+        "cy": "Latn",
+        "lb": "Latn",
+        "mt": "Latn",
+        "eo": "Latn",
+        "yi": "Hebr",
+        "hy": "Armn",
+        "uz": "Latn",
+        "ky": "Cyrl",
+        "tk": "Latn",
+        "tg": "Cyrl",
+        "tt": "Cyrl",
+        "ba": "Cyrl",
+        "ku": "Latn",
+        "ckb": "Arab",
+        "ps": "Arab",
+        "ne": "Deva",
+        "si": "Sinh",
+        "pa": "Guru",
+        "sd": "Arab",
+        "as": "Beng",
+        "or": "Orya",
+        "sa": "Deva",
+        "lo": "Lao",
+        "jv": "Latn",
+        "su": "Latn",
+        "ceb": "Latn",
+        "war": "Latn",
+        "am": "Ethi",
+        "so": "Latn",
+        "mg": "Latn",
+        "ht": "Latn",
+        "kk-Cyrl": "Cyrl",
+        "mn-Cyrl": "Cyrl"
+}
+    for code, name in prompts.items():
+        if code not in catalog["languages"]:
+            catalog["languages"][code] = {
+                "meta": {"code": code, "name": name, "shortName": name, "script": scripts[code]},
+                "assets": {},
+            }
     catalog_mirror.apply_mirror_paths(catalog)
     catalog.setdefault("sources", {})
     catalog["sources"].update(
         {
-            "gcsModelsUrl": MODELS_MANIFEST_URL,
-            "gcsModelsGenerated": models_manifest.get("generated"),
             "dictionaryIndexVersion": int(dictionary_index["version"]),
             "piperVoiceCount": len(voices),
         }

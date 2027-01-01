@@ -75,6 +75,10 @@ fun TextIssueContent(
       TextIssueKind.Uncertain -> stringResource(R.string.text_uncertain)
       TextIssueKind.NoTranslation -> stringResource(R.string.text_no_translation)
       TextIssueKind.SameLanguage -> stringResource(R.string.text_same_language, issue.to?.localizedName().orEmpty())
+      TextIssueKind.MissingImageAssets -> stringResource(
+        R.string.hy_image_install, issue.from?.localizedName().orEmpty(), "%.1f MB".format(issue.downloadBytes / 1e6),
+      )
+      TextIssueKind.UnsupportedImage -> stringResource(R.string.hy_image_unsupported, issue.from?.localizedName().orEmpty())
       TextIssueKind.MissingModel -> stringResource(R.string.text_missing_model, issue.missing?.localizedName().orEmpty())
       TextIssueKind.Unsupported -> when {
         issue.from?.let { !languages.canBeSource(it) } == true ->
@@ -99,7 +103,7 @@ fun TextIssueContent(
           LanguageChoice(R.string.text_choose_target, targets) { onMessage(TranslatorMessage.ToLang(it)) }
         }
       }
-      TextIssueKind.MissingModel -> issue.missing?.let { language ->
+      TextIssueKind.MissingModel, TextIssueKind.MissingImageAssets -> issue.missing?.let { language ->
         val id = DownloadId.Core(language)
         val status = downloads[id]
         val downloading = status is DownloadStatus.Queued || status is DownloadStatus.Running

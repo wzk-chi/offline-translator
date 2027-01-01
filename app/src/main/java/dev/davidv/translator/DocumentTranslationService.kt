@@ -277,9 +277,7 @@ class DocumentTranslationService : Service() {
 
   private fun cancelDocumentTranslation() {
     cancelRequested.set(true)
-    // Push the cancel into the engine so slimt's workers abort the in-flight
-    // single-batch translation within ~one batch (the `isCancelled` flag is
-    // only polled at coarse pre-phase checkpoints now).
+    // Stop generation before decoding the next token.
     (application as TranslatorApplication).translationCoordinator.cancelDocumentTranslation()
     _documentTranslationState.value = null
     removeForegroundNotification()

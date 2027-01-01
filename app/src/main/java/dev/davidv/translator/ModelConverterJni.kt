@@ -2,8 +2,7 @@ package dev.davidv.translator
 
 /**
  * Thin JNI front for the on-device ONNX→MNN converter, which lives in its own
- * native lib (`libmodel_converter.so`) because the MNN converter's protobuf
- * cannot share a binary with slimt's sentencepiece protobuf-lite.
+ * native lib (libmodel_converter.so) so it only loads during migration.
  */
 object ModelConverterJni {
   private val loadError: UnsatisfiedLinkError? =

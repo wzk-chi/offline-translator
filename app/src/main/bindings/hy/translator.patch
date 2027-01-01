@@ -1,0 +1,583 @@
+--- a/crates/translator-translate/Cargo.toml
++++ b/crates/translator-translate/Cargo.toml
+@@ -10,7 +10,6 @@
+ 
+ [dependencies]
+ translator-core = { path = "../translator-core", features = ["script-from-unicode"] }
+-slimt-sys = { git = "https://github.com/DavidVentura/slimt-sys" }
+ cld2 = { git = "https://github.com/DavidVentura/rust-cld2" }
+ encoding_rs = "0.8"
+ regex = "1"
+--- a/crates/translator-core/src/catalog_model.rs
++++ b/crates/translator-core/src/catalog_model.rs
+@@ -777,10 +777,9 @@
+     }
+ 
+     pub fn translation_size_bytes_for_language(&self, language_code: &LanguageCode) -> u64 {
+-        self.root_pack_ids_for_feature(language_code, LanguageFeature::Translation)
+-            .iter()
+-            .map(|pack_id| self.pack_size_bytes(pack_id))
+-            .sum()
++        let ids = self.core_pack_ids_for_language(language_code.as_str());
++        self.preferred_files_in_dependency_closure(ids.iter().map(String::as_str))
++            .into_iter().map(|file| file.size_bytes).sum()
+     }
+ 
+     pub fn pack_size_bytes(&self, pack_id: &str) -> u64 {
+@@ -797,11 +796,14 @@
+     }
+ 
+     pub fn can_swap_languages(&self, from_code: &LanguageCode, to_code: &LanguageCode) -> bool {
+-        let to_can_be_source =
+-            to_code.as_str() == "en" || self.translation_pack_id(to_code.as_str(), "en").is_some();
+-        let from_can_be_target = from_code.as_str() == "en"
+-            || self.translation_pack_id("en", from_code.as_str()).is_some();
+-        to_can_be_source && from_can_be_target
++        Self::target_name(from_code.as_str()).is_some()
++            && Self::target_name(to_code.as_str()).is_some()
++    }
++
++    pub fn target_name(code: &str) -> Option<&'static str> {
++        static NAMES: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
++        NAMES.get_or_init(|| serde_json::from_str(include_str!("hy_languages.json")).unwrap())
++            .get(code).map(String::as_str)
+     }
+ 
+     pub(crate) fn root_pack_ids_for_feature(
+@@ -818,13 +820,6 @@
+     pub(crate) fn core_pack_ids_for_language(&self, language_code: &str) -> HashSet<String> {
+         let language_code = LanguageCode::from(language_code);
+         let mut pack_ids = HashSet::new();
+-        if language_code.as_str() != "en" {
+-            pack_ids.extend(
+-                self.root_pack_ids_for_feature(&language_code, LanguageFeature::Translation)
+-                    .iter()
+-                    .cloned(),
+-            );
+-        }
+         pack_ids.extend(
+             self.root_pack_ids_for_feature(&language_code, LanguageFeature::Ocr)
+                 .iter()
+--- a/crates/translator-core/src/catalog_planner.rs
++++ b/crates/translator-core/src/catalog_planner.rs
+@@ -317,9 +317,24 @@
+         let _ = resolver.status(pack_id);
+     }
+ 
++    let model_dir = std::path::Path::new(&base_dir).join("hy-mt3");
++    let ready = std::fs::read_to_string(model_dir.join("active")).is_ok_and(|tier| {
++        let size = match tier.as_str() {
++            "light" => 951023200,
++            "balanced" => 1348432160,
++            "quality" => 1908528448,
++            _ => return false,
++        };
++        model_dir.join(format!("{tier}.gguf")).metadata().is_ok_and(|m| m.len() == size)
++    });
+     let availability_by_code = compute_language_availability(&catalog, &mut resolver)
+         .into_iter()
+-        .map(|(language, availability)| (language.code, availability))
++        .map(|(language, mut availability)| {
++            let enabled = ready && LanguageCatalog::target_name(&language.code).is_some();
++            availability.has_from_english = enabled;
++            availability.has_to_english = enabled;
++            (language.code, availability)
++        })
+         .collect::<HashMap<_, _>>();
+ 
+     let pack_statuses = pack_ids
+@@ -796,22 +811,8 @@
+         return true;
+     }
+ 
+-    let direction_installed = |from: &str, to: &str| {
+-        snapshot
+-            .catalog
+-            .translation_pack_id(from, to)
+-            .as_deref()
+-            .is_some_and(|pack_id| pack_installed_in_snapshot(snapshot, pack_id))
+-    };
+-
+-    if from_code.as_str() == "en" {
+-        return direction_installed("en", to_code.as_str());
+-    }
+-    if to_code.as_str() == "en" {
+-        return direction_installed(from_code.as_str(), "en");
+-    }
+-
+-    direction_installed(from_code.as_str(), "en") && direction_installed("en", to_code.as_str())
++    [from_code, to_code].iter().all(|code| snapshot.availability_by_code
++        .get(code.as_str()).is_some_and(|row| row.translator_files()))
+ }
+ 
+ pub(crate) fn installed_tts_pack_id_for_language<C>(
+@@ -850,10 +851,9 @@
+             .asr
+             .as_ref()
+             .is_some_and(|asr| resolver.is_installed(&asr.pack_id));
+-        let availability = if language.is_english() {
+-            LangAvailability {
+-                has_from_english: true,
+-                has_to_english: true,
++        let availability = LangAvailability {
++                has_from_english: false,
++                has_to_english: false,
+                 ocr_files: any_ocr_installed,
+                 dictionary_files: dictionary_pack_id
+                     .as_deref()
+@@ -865,29 +865,6 @@
+                 )
+                 .is_some(),
+                 asr_files,
+-            }
+-        } else {
+-            let from_pack_id = catalog.translation_pack_id("en", code);
+-            let to_pack_id = catalog.translation_pack_id(code, "en");
+-            LangAvailability {
+-                has_from_english: from_pack_id
+-                    .as_deref()
+-                    .is_some_and(|pack_id| resolver.is_installed(pack_id)),
+-                has_to_english: to_pack_id
+-                    .as_deref()
+-                    .is_some_and(|pack_id| resolver.is_installed(pack_id)),
+-                ocr_files: any_ocr_installed,
+-                dictionary_files: dictionary_pack_id
+-                    .as_deref()
+-                    .is_some_and(|pack_id| resolver.is_installed(pack_id)),
+-                tts_files: installed_tts_pack_id_for_language(
+-                    catalog,
+-                    &LanguageCode::from(code.as_str()),
+-                    resolver,
+-                )
+-                .is_some(),
+-                asr_files,
+-            }
+         };
+         rows.insert(language, availability);
+     }
+--- a/crates/translator-core/src/catalog_wire.rs
++++ b/crates/translator-core/src/catalog_wire.rs
+@@ -626,6 +626,9 @@
+ pub fn parse_language_catalog(json: &str) -> Result<LanguageCatalog, String> {
+     let wire =
+         serde_json::from_str::<LanguageCatalogWire>(json).map_err(|error| error.to_string())?;
++    if wire.packs.values().any(|pack| matches!(pack, AssetPackWire::Translation { .. })) {
++        return Err("Per-language translation weights are not supported".to_string());
++    }
+     let asr_pack_ids = wire
+         .packs
+         .iter()
+@@ -719,7 +722,7 @@
+ 
+ pub fn parse_and_validate_catalog(json: &str) -> Result<LanguageCatalog, String> {
+     let catalog = parse_language_catalog(json)?;
+-    if catalog.format_version < 6 {
++    if catalog.format_version != 7 {
+         return Err(format!(
+             "Unsupported catalog formatVersion={}",
+             catalog.format_version
+@@ -735,7 +738,7 @@
+     let parse_header = |json: &str| -> Result<CatalogHeaderWire, String> {
+         let header =
+             serde_json::from_str::<CatalogHeaderWire>(json).map_err(|error| error.to_string())?;
+-        if header.format_version < 6 {
++        if header.format_version != 7 {
+             return Err(format!(
+                 "Unsupported catalog formatVersion={}",
+                 header.format_version
+--- a/crates/translator-translate/src/translate.rs
++++ b/crates/translator-translate/src/translate.rs
+@@ -1,11 +1,9 @@
+-use std::path::{Path, PathBuf};
+-
+-use crate::bergamot::{BergamotEngine, ModelPaths, TranslateCtx};
++use crate::bergamot::{BergamotEngine, TranslateCtx};
+ #[cfg(feature = "html")]
+ use crate::html_translate;
+ use crate::routing::{MixedTextTranslationResult, translate_mixed_texts_in_snapshot};
+ use translator_core::api::{LanguageCode, TranslatorError};
+-use translator_core::catalog::{CatalogSnapshot, translation_direction_from_files};
++use translator_core::catalog::{CatalogSnapshot, LanguageCatalog};
+ 
+ pub struct Translator<'a> {
+     engine: &'a mut BergamotEngine,
+@@ -34,7 +32,7 @@
+                 to_code.as_str()
+             ))
+         })?;
+-        ensure_plan_loaded(self.engine, &plan).map_err(TranslatorError::translation)
++        self.engine.run(&plan, &[], "", None).map(|_| ()).map_err(TranslatorError::translation)
+     }
+ 
+     pub fn translate_text(
+@@ -58,110 +56,27 @@
+         Ok(merged.translated_text)
+     }
+ 
+-    /// Translate one text and surface per-word alternatives. Only direct (non
+-    /// pivoted) language pairs carry alternatives; pivoted pairs translate
+-    /// normally with an empty alternatives list.
+     pub fn translate_text_with_alternatives(
+-        &mut self,
+-        from_code: &LanguageCode,
+-        to_code: &LanguageCode,
+-        text: &str,
++        &mut self, from: &LanguageCode, to: &LanguageCode, text: &str,
+     ) -> Result<TranslationWithAlternatives, TranslatorError> {
+-        let normalized = text.trim();
+-        if normalized.is_empty() || from_code == to_code {
+-            return Ok(TranslationWithAlternatives {
+-                source_text: text.to_string(),
+-                translated_text: normalized.to_string(),
+-                alternatives: Vec::new(),
+-            });
+-        }
+-        let plan = resolve_translation_plan_in_snapshot(
+-            self.snapshot,
+-            from_code.as_str(),
+-            to_code.as_str(),
+-        )
+-        .ok_or_else(|| {
+-            TranslatorError::missing_asset(format!(
+-                "translation pack not installed for {}->{}",
+-                from_code.as_str(),
+-                to_code.as_str()
+-            ))
+-        })?;
+-        ensure_plan_loaded(self.engine, &plan).map_err(TranslatorError::translation)?;
+-        let mut result = translate_lines_preserving(normalized, |inputs| {
+-            match plan.steps.as_slice() {
+-                [step] => self
+-                    .engine
+-                    .translate_multiple_with_alternatives(&inputs, &step.cache_key)
+-                    .map_err(TranslatorError::translation),
+-                // Pivot (e.g. nl->en->es): translate the first hop plainly, then
+-                // run the final hop with alternatives so the offered swaps are in
+-                // the target language.
+-                [first, second] => {
+-                    let intermediate = self
+-                        .engine
+-                        .translate_multiple(&inputs, &first.cache_key)
+-                        .map_err(TranslatorError::translation)?;
+-                    self.engine
+-                        .translate_multiple_with_alternatives(&intermediate, &second.cache_key)
+-                        .map_err(TranslatorError::translation)
+-                }
+-                _ => Ok(inputs.into_iter().map(plain_translation).collect()),
+-            }
+-        })?;
+-        // `source_text` stays the original input so a later steer re-derives it.
+-        result.source_text = text.to_string();
+-        Ok(result)
+-    }
+-
+-    /// Re-translate `source` forcing `forced_prefix` (confirmed target text up
+-    /// to and including a swapped word). For pivoted pairs the forcing applies
+-    /// to the final hop only.
++        Ok(TranslationWithAlternatives {
++            source_text: text.to_owned(),
++            translated_text: self.translate_text(from, to, text)?,
++            alternatives: Vec::new(),
++        })
++    }
++
+     pub fn steer_text(
+-        &mut self,
+-        from_code: &LanguageCode,
+-        to_code: &LanguageCode,
+-        source: &str,
+-        forced_prefix: &str,
++        &mut self, from: &LanguageCode, to: &LanguageCode, source: &str, prefix: &str,
+     ) -> Result<TranslationWithAlternatives, TranslatorError> {
+-        let plan = resolve_translation_plan_in_snapshot(
+-            self.snapshot,
+-            from_code.as_str(),
+-            to_code.as_str(),
+-        )
+-        .ok_or_else(|| {
+-            TranslatorError::missing_asset(format!(
+-                "translation pack not installed for {}->{}",
+-                from_code.as_str(),
+-                to_code.as_str()
+-            ))
+-        })?;
+-        ensure_plan_loaded(self.engine, &plan).map_err(TranslatorError::translation)?;
+-        match plan.steps.as_slice() {
+-            [step] => self
+-                .engine
+-                .steer(source, forced_prefix, &step.cache_key)
+-                .map_err(TranslatorError::translation),
+-            // Pivot: re-derive the intermediate (nl->en), then force the target
+-            // prefix on the final hop (en->es). Keep the original `source` so a
+-            // follow-up steer routes the same way.
+-            [first, second] => {
+-                let intermediate = self
+-                    .engine
+-                    .translate_multiple(&[source.to_string()], &first.cache_key)
+-                    .map_err(TranslatorError::translation)?;
+-                let pivot = intermediate.into_iter().next().unwrap_or_default();
+-                let mut result = self
+-                    .engine
+-                    .steer(&pivot, forced_prefix, &second.cache_key)
+-                    .map_err(TranslatorError::translation)?;
+-                result.source_text = source.to_string();
+-                Ok(result)
+-            }
+-            _ => Err(TranslatorError::translation(
+-                "cannot steer an empty translation plan",
+-            )),
+-        }
++        let mut plan = resolve_translation_plan_in_snapshot(self.snapshot, from.as_str(), to.as_str())
++            .ok_or_else(|| TranslatorError::missing_asset("Translation model unavailable"))?;
++        // An empty prefix requests a whole-sentence alternative, without fabricated word spans.
++        if prefix.is_empty() { plan.target.push_str("，换一种自然、简洁的说法，保持原意和数字不变"); }
++        let translated_text = self.engine.run(&plan, &[source.to_owned()], prefix, None)
++            .map_err(TranslatorError::translation)?.and_then(|mut v| v.pop())
++            .ok_or_else(TranslatorError::cancelled)?;
++        Ok(TranslationWithAlternatives { source_text: source.to_owned(), translated_text, alternatives: vec![] })
+     }
+ 
+     pub fn translate_texts(
+@@ -484,185 +399,44 @@
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+-pub struct TranslationStep {
+-    pub from_code: String,
+-    pub to_code: String,
+-    pub cache_key: String,
+-    pub paths: ModelPaths,
+-}
+-
+-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+ pub struct TranslationPlan {
+-    pub steps: Vec<TranslationStep>,
+-}
+-
+-fn absolute_install_path(base_dir: &str, install_path: &str) -> PathBuf {
+-    Path::new(base_dir).join(install_path)
+-}
+-
+-/// Target languages decoded over the full vocabulary instead of the lexical
+-/// shortlist. The shortlist admits, per source word, the target pieces that
+-/// word aligned to in running text, so a source word the target language
+-/// renders as a suffix or a context word ("please" as the polite -ڭ ending)
+-/// never has its standalone rendering admitted, and on short inputs the table
+-/// starves the decoder of the only right pieces. Whether that costs more than
+-/// it constrains is a per-pack trade: the en-es table stops a model that
+-/// otherwise invents ("1987" → "Categoría: 1987"), and the ug-en table holds
+-/// FLORES up by 0.8 chrF++, while the en-ug model gains on every short golden
+-/// line without it and pays ~2× decode time.
+-const FULL_VOCABULARY_TARGETS: &[&str] = &["ug"];
+-
+-fn uses_shortlist(to_code: &str) -> bool {
+-    !FULL_VOCABULARY_TARGETS.contains(&to_code)
+-}
+-
+-fn build_model_paths(
+-    base_dir: &str,
+-    step: &translator_core::language::LanguageDirection,
+-    to_code: &str,
+-) -> ModelPaths {
+-    let src_vocab = absolute_install_path(base_dir, &step.src_vocab.path);
+-    let tgt_vocab = absolute_install_path(base_dir, &step.tgt_vocab.path);
+-    // Most catalog packs ship a single shared `vocab.*.spm` and the catalog
+-    // points both src_vocab and tgt_vocab at the same file. Mozilla's CJK
+-    // pairs (en-zh / en-ja / en-ko / en-zh_hant / zh_hant-en) ship distinct
+-    // `srcvocab.*.spm` + `trgvocab.*.spm`; pass the second one as
+-    // `target_vocabulary` only when it really differs from the source.
+-    let target_vocabulary = (src_vocab != tgt_vocab).then(|| tgt_vocab);
+-    ModelPaths {
+-        model: absolute_install_path(base_dir, &step.model.path),
+-        vocabulary: src_vocab,
+-        shortlist: uses_shortlist(to_code).then(|| absolute_install_path(base_dir, &step.lex.path)),
+-        target_vocabulary,
+-    }
+-}
+-
+-fn cache_key(from_code: &str, to_code: &str) -> String {
+-    format!("{from_code}-{to_code}")
++    pub base: String,
++    pub target: String,
+ }
+ 
+ pub fn resolve_translation_plan_in_snapshot(
+-    snapshot: &CatalogSnapshot,
+-    from_code: &str,
+-    to_code: &str,
++    snapshot: &CatalogSnapshot, from_code: &str, to_code: &str,
+ ) -> Option<TranslationPlan> {
+-    if from_code == to_code {
+-        return Some(TranslationPlan::default());
+-    }
+-
+-    let step = |from: &str, to: &str| {
+-        let pack_id = snapshot.catalog.translation_pack_id(from, to)?;
+-        let status = snapshot.pack_statuses.get(&pack_id)?;
+-        if !status.installed {
+-            return None;
+-        }
+-        let direction = translation_direction_from_files(&status.active_files)?;
+-        Some(TranslationStep {
+-            from_code: from.to_string(),
+-            to_code: to.to_string(),
+-            cache_key: cache_key(from, to),
+-            paths: build_model_paths(&snapshot.base_dir, &direction, to),
+-        })
+-    };
+-
+-    let steps = if from_code == "en" {
+-        vec![step("en", to_code)?]
+-    } else if to_code == "en" {
+-        vec![step(from_code, "en")?]
+-    } else {
+-        vec![step(from_code, "en")?, step("en", to_code)?]
+-    };
+-
+-    Some(TranslationPlan { steps })
++    LanguageCatalog::target_name(from_code)?;
++    let target = LanguageCatalog::target_name(to_code)?;
++    snapshot.can_translate(&LanguageCode::from(from_code), &LanguageCode::from(to_code))
++        .then(|| TranslationPlan { base: snapshot.base_dir.clone(), target: target.to_owned() })
+ }
+ 
+ pub fn execute_translation_plan(
+-    engine: &mut BergamotEngine,
+-    plan: &TranslationPlan,
+-    texts: &[String],
++    engine: &mut BergamotEngine, plan: &TranslationPlan, texts: &[String],
+ ) -> Result<Vec<String>, String> {
+-    ensure_plan_loaded(engine, plan)?;
+-    match plan.steps.as_slice() {
+-        [step] => engine.translate_multiple(texts, &step.cache_key),
+-        [first, second] => engine.pivot_multiple(&first.cache_key, &second.cache_key, texts),
+-        _ => Ok(Vec::new()),
+-    }
+-}
+-
+-/// Cancellable, progress-reporting [`execute_translation_plan`]. `Ok(None)`
+-/// means the run was cancelled.
++    engine.run(plan, texts, "", None)?.ok_or_else(|| "Cancelled".into())
++}
++
+ pub fn execute_translation_plan_ctx(
+-    engine: &mut BergamotEngine,
+-    plan: &TranslationPlan,
+-    texts: &[String],
+-    ctx: &TranslateCtx,
++    engine: &mut BergamotEngine, plan: &TranslationPlan, texts: &[String], ctx: &TranslateCtx,
+ ) -> Result<Option<Vec<String>>, String> {
+-    ensure_plan_loaded(engine, plan)?;
+-    match plan.steps.as_slice() {
+-        [step] => engine.translate_multiple_ctx(texts, &step.cache_key, ctx),
+-        [first, second] => {
+-            engine.pivot_multiple_ctx(&first.cache_key, &second.cache_key, texts, ctx)
+-        }
+-        _ => Ok(Some(Vec::new())),
+-    }
++    engine.run(plan, texts, "", Some(ctx))
+ }
+ 
+ pub fn execute_translation_plan_with_alignment(
+-    engine: &mut BergamotEngine,
+-    plan: &TranslationPlan,
+-    texts: &[String],
++    engine: &mut BergamotEngine, plan: &TranslationPlan, texts: &[String],
+ ) -> Result<Vec<TranslationWithAlignment>, String> {
+-    ensure_plan_loaded(engine, plan)?;
+-    if log::log_enabled!(log::Level::Trace) {
+-        for (i, t) in texts.iter().enumerate() {
+-            log::trace!("[bergamot in {i}/{}] {:?}", texts.len(), t);
+-        }
+-    }
+-    let result = match plan.steps.as_slice() {
+-        [step] => engine.translate_multiple_with_alignment(texts, &step.cache_key),
+-        [first, second] => {
+-            engine.pivot_multiple_with_alignment(&first.cache_key, &second.cache_key, texts)
+-        }
+-        _ => Ok(Vec::new()),
+-    }?;
+-    if log::log_enabled!(log::Level::Trace) {
+-        for (i, t) in result.iter().enumerate() {
+-            log::trace!(
+-                "[bergamot out {i}/{}] {:?}",
+-                result.len(),
+-                t.translated_text
+-            );
+-        }
+-    }
+-    Ok(result)
+-}
+-
+-/// Cancellable, progress-reporting [`execute_translation_plan_with_alignment`].
+-/// `Ok(None)` means cancelled.
++    engine.aligned(plan, texts, None)?.ok_or_else(|| "Cancelled".into())
++}
++
+ pub fn execute_translation_plan_with_alignment_ctx(
+-    engine: &mut BergamotEngine,
+-    plan: &TranslationPlan,
+-    texts: &[String],
+-    ctx: &TranslateCtx,
++    engine: &mut BergamotEngine, plan: &TranslationPlan, texts: &[String], ctx: &TranslateCtx,
+ ) -> Result<Option<Vec<TranslationWithAlignment>>, String> {
+-    ensure_plan_loaded(engine, plan)?;
+-    match plan.steps.as_slice() {
+-        [step] => engine.translate_multiple_with_alignment_ctx(texts, &step.cache_key, ctx),
+-        [first, second] => engine.pivot_multiple_with_alignment_ctx(
+-            &first.cache_key,
+-            &second.cache_key,
+-            texts,
+-            ctx,
+-        ),
+-        _ => Ok(Some(Vec::new())),
+-    }
+-}
+-
+-/// HTML translation runs entirely Rust-side: html5ever parses each fragment,
+-/// scope-grouped text leaves are flattened to plain strings, slimt translates
+-/// them with token alignments, and we splice the translated content back into
+-/// the same DOM nodes (no structural changes — `<p>` stays `<p>`, attributes
+-/// pass through verbatim). This replaces slimt's old C++ HTML mode.
++    engine.aligned(plan, texts, Some(ctx))
++}
++
+ #[cfg(feature = "html")]
+ pub fn translate_html_via_dom(
+     engine: &mut BergamotEngine,
+@@ -683,23 +457,8 @@
+     Err("HTML translation requires the `html` feature".to_string())
+ }
+ 
+-fn ensure_plan_loaded(engine: &mut BergamotEngine, plan: &TranslationPlan) -> Result<(), String> {
+-    for step in &plan.steps {
+-        engine.load_model_into_cache(&step.paths, &step.cache_key)?;
+-    }
+-    Ok(())
+-}
+-
+ #[cfg(test)]
+ mod tests {
+-    #[test]
+-    fn only_uyghur_target_decodes_without_shortlist() {
+-        assert!(!super::uses_shortlist("ug"));
+-        assert!(super::uses_shortlist("en"));
+-        assert!(super::uses_shortlist("es"));
+-        assert!(super::uses_shortlist("ka"));
+-    }
+-
+     use super::*;
+ 
+     fn line_with_leading_alternative(text: &str, len: u64) -> TranslationWithAlternatives {
+--- a/crates/translator-translate/src/dom_translate.rs
++++ b/crates/translator-translate/src/dom_translate.rs
+@@ -293,7 +293,9 @@
+     fn walk(&mut self, node: &Handle) {
+         match &node.data {
+             NodeData::Text { .. } => {
++                // No word alignments. Keep translated text inside its original inline tag.
+                 self.current.push(node.clone());
++                self.flush();
+             }
+             NodeData::Element { name, attrs, .. } => {
+                 let local: &str = &name.local;

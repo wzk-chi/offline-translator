@@ -12,16 +12,17 @@ import gzip
 import io
 import json
 import sys
-import time
-import urllib.error
-import urllib.request
+import hashlib
+import subprocess
+import tempfile
 import zipfile
 
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
-DEFAULT_INDEX_URL = "https://offline-translator.davidv.dev/index_v7.json"
+ASSETS = Path(__file__).resolve().parent / "app/src/main/assets"
+DEFAULT_INDEX_URL = str(ASSETS / "index_v8.json")
 USER_AGENT = "download_offline/1.0"
 ALL_FEATURES = ("translation", "dictionary", "ocr", "tts", "asr")
 
@@ -38,6 +39,7 @@ class FileItem:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", choices=("light", "balanced", "quality"), default="balanced")
     parser.add_argument("languages", nargs="+", help="Language codes to install, e.g. de fr sr zh")
     parser.add_argument(
         "--output",
@@ -67,20 +69,37 @@ def normalized_request_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
 
 
+def transfer(url: str, target: Path, timeout: int, retries: int) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        "aria2c", "--continue=true", "--auto-file-renaming=false", "--file-allocation=none",
+        f"--timeout={timeout}", f"--max-tries={retries + 1}", f"--dir={target.parent}",
+        f"--out={target.name}", normalized_request_url(url),
+    ], check=True)
+
+
 def fetch_bytes(url: str, timeout: int, retries: int) -> bytes:
-    request = urllib.request.Request(normalized_request_url(url), headers={"User-Agent": USER_AGENT})
-    last_error: Exception | None = None
-    for attempt in range(retries + 1):
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return response.read()
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
-            last_error = exc
-            if attempt == retries:
-                break
-            time.sleep(min(2**attempt, 5))
-    assert last_error is not None
-    raise last_error
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "payload"
+        transfer(url, target, timeout, retries)
+        return target.read_bytes()
+
+
+def stage_model(args: argparse.Namespace) -> None:
+    # The app verifies and smoke-tests before changing its active pointer.
+    spec = json.loads((ASSETS / "hy_models.json").read_text())[args.model]
+    target = args.output / "hy-mt3" / (spec["sha256"] + ".part")
+    print(f"{spec['url']} -> {target}")
+    if args.dry_run:
+        return
+    if not target.exists() or target.stat().st_size != spec["sizeBytes"] or Path(str(target) + ".aria2").exists():
+        transfer(spec["url"], target, args.timeout, args.retries)
+    digest = hashlib.sha256()
+    with target.open("rb") as data:
+        for block in iter(lambda: data.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != spec["sha256"]:
+        raise ValueError(f"Invalid model file: {target}")
 
 
 def load_index(source: str, timeout: int, retries: int) -> dict:
@@ -125,12 +144,12 @@ def root_pack_ids(index: dict, language: str, features: set[str]) -> list[str]:
         raise KeyError(language)
     assets = lang.get("assets", {})
     roots: list[str] = []
-    if "translation" in features:
-        roots.extend(assets.get("translate", []))
+    if features - {"translation"}:
+        roots.extend(assets.get("support", []))
+        roots.extend(key for key, pack in index["packs"].items() if pack.get("kind") == "doc_detect")
+        roots.extend(assets.get("ocr", {}).values())
     if "dictionary" in features and assets.get("dictionary"):
         roots.append(assets["dictionary"])
-    if "ocr" in features:
-        roots.extend(assets.get("ocr", {}).values())
     if "tts" in features and lang.get("tts"):
         roots.extend(default_voice_pack_ids(lang["tts"]))
     if "asr" in features and assets.get("asr"):
@@ -209,6 +228,8 @@ def install_file(item: FileItem, output: Path, timeout: int, retries: int) -> No
 def main() -> int:
     args = parse_args()
     index = load_index(args.index, args.timeout, args.retries)
+    if index["formatVersion"] != 7:
+        raise ValueError("Expected the v8 language catalog")
     features = features_from_args(args)
     packs = index["packs"]
 
@@ -226,6 +247,7 @@ def main() -> int:
     print(f"languages={' '.join(args.languages)} features={','.join(sorted(features))}")
     print(f"packs={len(pack_ids)} files={len(items)} output={args.output}")
 
+    stage_model(args)
     if args.dry_run:
         for item in items:
             print(f"{item.url} -> {args.output / item.install_path}")

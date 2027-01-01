@@ -213,6 +213,10 @@ fun registerCargoNdkTask(
   inputs.file(crateDir.resolve("Cargo.toml"))
   inputs.file(crateDir.resolve("Cargo.lock"))
   inputs.file(crateDir.resolve(".cargo/config.toml"))
+  if (crateDir == bindingsRootDir) {
+    inputs.file(crateDir.resolve("build.rs"))
+    inputs.files(project.fileTree(crateDir.resolve("hy")) { exclude("upstream/**", "*.tar.gz") })
+  }
   inputs.dir(crateDir.resolve("src"))
 
   // Local-dev convenience: auto-discover any `path = "..."`
@@ -257,7 +261,7 @@ fun registerCargoNdkTask(
   environment("ANDROID_NDK_ROOT", ndk)
   environment("ANDROID_NDK_HOME", ndk)
   environment("CARGO_ENCODED_RUSTFLAGS", rustflags)
-  // CMake cross-compile contract for slimt-sys: parent build owns
+  // CMake cross-compile contract for native dependencies: parent build owns
   // toolchain selection, the -sys crate just forwards these.
   environment(
     "CMAKE_TOOLCHAIN_FILE",
@@ -293,9 +297,7 @@ val abiToBindingsTask =
     )
   }
 
-// Separate cdylib for the on-device ONNX->MNN migration converter. It links the
-// MNN converter (full protobuf), which cannot share a binary with slimt's
-// sentencepiece (protobuf-lite), so it must NOT be part of libbindings.so.
+// Load the ONNX converter separately for legacy voice migrations.
 val converterRootDir = file("src/main/model-converter")
 
 val abiToConverterTask =

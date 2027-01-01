@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -99,13 +100,14 @@ internal fun refreshedDetection(
 ): LanguageDetection? =
   if (text.isBlank()) null else detected?.let { LanguageDetection(it, text.length) }
 
-enum class TextIssueKind { Detecting, Translating, Uncertain, NoTranslation, SameLanguage, MissingModel, Unsupported, Failed }
+enum class TextIssueKind { Detecting, Translating, Uncertain, NoTranslation, SameLanguage, MissingModel, MissingImageAssets, UnsupportedImage, Unsupported, Failed }
 
 data class TextIssue(
   val kind: TextIssueKind,
   val from: Language? = null,
   val to: Language? = null,
   val missing: Language? = null,
+  val downloadBytes: Long = 0L,
 )
 
 internal fun textDirectionIssue(
@@ -253,7 +255,9 @@ class TranslationSession(
         val previous = _selection.value
         val relevantChange = previous is MainSelection.Ready &&
           listOfNotNull(previous.source, previous.target, _textIssue.value?.missing, detection.value?.language).any {
-            lastAvailability.translationFiles(it) != availability.translationFiles(it)
+            lastAvailability.translationFiles(it) != availability.translationFiles(it) ||
+              (_input.value is MainInput.Image && _textIssue.value?.missing == it &&
+                lastAvailability.availabilityFor(it)?.ocrFiles != availability.availabilityFor(it)?.ocrFiles)
           }
         // A source chosen from a suggestion can become usable only after its model downloads.
         if (previous is MainSelection.Ready && relevantChange &&
@@ -322,9 +326,10 @@ class TranslationSession(
     scope.launch {
       _selection
         .filterIsInstance<MainSelection.Ready>()
-        .map { it.source to it.target }
-        .distinctUntilChanged()
-        .collect { (from, to) ->
+        .take(1)
+        .collect { selection ->
+          val from = selection.source
+          val to = selection.target
           if (from != to && languageStateManager.canTranslate(from, to)) translationCoordinator.preloadModel(from, to)
         }
     }
@@ -469,6 +474,24 @@ class TranslationSession(
   fun shareImage() {
     val image = _input.value as? MainInput.Image ?: return
     uiEvents.send(UiEvent.ShareImage(image.display))
+  }
+
+  suspend fun sentencePreview(): TranslatedText? {
+    val selection = _selection.value as? MainSelection.Ready ?: return null
+    val original = _output.value ?: return null
+    if (original.source.isBlank()) return null
+    val version = requestVersion
+    val (from, to) = textLanguages(selection, _activeInputSide.value)
+    val result = translationCoordinator.steer(from, to, original.source, "")
+    return (result as? TranslationResult.Success)?.result?.takeIf { version == requestVersion }
+  }
+
+  fun applySentence(original: TranslatedText, alternative: TranslatedText) {
+    val selection = _selection.value as? MainSelection.Ready ?: return
+    if (_output.value !== original || original.source != alternative.source) return
+    val side = _activeInputSide.value
+    val (from, to) = textLanguages(selection, side)
+    publishText(alternative, invalidateRequest(), side, draft(side), from, to)
   }
 
   // Run a steer without committing it, for previewing what an alternative would
@@ -816,11 +839,8 @@ class TranslationSession(
   private suspend fun directionIssue(from: Language, to: Language): TextIssue? {
     val catalog = languageStateManager.catalog.value
     val issue = textDirectionIssue(from, to, catalog.availability, canTranslate = catalog::canTranslate)
-    val missing = issue?.missing ?: return issue
-    val downloadable = withContext(Dispatchers.IO) {
-      catalog.planDownload(missing.code, Feature.CORE)?.tasks?.isNotEmpty() == true
-    }
-    return issue.withDownloadAvailability(downloadable)
+    // Per-language downloads cannot add translation directions.
+    return issue?.withDownloadAvailability(false)
   }
 
   private suspend fun translate(
@@ -895,7 +915,17 @@ class TranslationSession(
     version: Long,
   ) {
     val (from, to) = textLanguages(selection, _activeInputSide.value)
-    val issue = directionIssue(from, to)
+    val catalog = languageStateManager.catalog.value
+    val issue = directionIssue(from, to) ?: if (catalog.availabilityFor(from)?.ocrFiles != true) {
+      withContext(Dispatchers.IO) {
+        val bytes = catalog.planDownload(from.code, Feature.CORE)?.totalSize?.toLong() ?: 0L
+        if (catalog.availableOcrEngines(from.code).isEmpty() || bytes == 0L) {
+          TextIssue(TextIssueKind.UnsupportedImage, from, to)
+        } else {
+          TextIssue(TextIssueKind.MissingImageAssets, from, to, from, bytes)
+        }
+      }
+    } else null
     if (version != requestVersion) return
     if (issue != null) {
       _textIssue.value = issue
@@ -903,6 +933,7 @@ class TranslationSession(
       _output.value = null
       return
     }
+    _textIssue.value = null
     val run = ImageRun()
     activeImageRun.value = run
     try {

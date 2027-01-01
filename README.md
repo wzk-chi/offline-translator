@@ -16,7 +16,7 @@ This project is hosted on [GitHub](https://github.com/DavidVentura/offline-trans
 
 **Complete offline translation** - download language packs once, translate forever without internet.
 
-Language packs contain the full translation models, translation happens _on your device_, no requests are sent to external servers.
+Choose one shared translation model (Balanced by default), then at least two languages. Optional voice input, speech and dictionaries remain independent. Language downloads include the required shared image recognition files. Text-only setup can add these later. Translation runs on the device.
 
 ## Screenshots
 
@@ -29,72 +29,11 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
 ## Supported languages
 
-- Afrikaans
-- Albanian
-- Arabic
-- Azerbaijani
-- Basque
-- Belarusian
-- Bengali
-- Bosnian
-- Bulgarian
-- Catalan
-- Chinese (简体)
-- Chinese (繁體)
-- Croatian
-- Czech
-- Danish
-- Dutch
-- English
-- Estonian
-- Finnish
-- French
-- Galician
-- Georgian
-- German
-- Greek
-- Gujarati
-- Hebrew
-- Hindi
-- Hungarian
-- Icelandic
-- Indonesian
-- Italian
-- Japanese
-- Kannada
-- Korean
-- Latvian
-- Lithuanian
-- Malay
-- Malayalam
-- Marathi
-- Norwegian
-- Norwegian Bokmål
-- Norwegian Nynorsk
-- Persian
-- Polish
-- Portuguese
-- Romanian
-- Russian
-- Serbian
-- Slovak
-- Slovenian
-- Spanish
-- Swahili
-- Swedish
-- Tagalog
-- Tamil
-- Telugu
-- Thai
-- Turkish
-- Ukrainian
-- Urdu
-- Uyghur
-- Vietnamese
+The [text language map](app/src/main/bindings/hy/languages.json) lists 102 languages and script variants. The [resource catalog](app/src/main/assets/index_v8.json) also retains existing dictionary and voice entries. Availability varies by language. Device and translation quality testing is pending.
 
 ## Tech
 
-- Translation models are Firefox' [translations models](https://github.com/mozilla/translations)
+- Translation uses [Tencent Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) with [community quantization](https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF) for Light.
 - OCR models are [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - Automatic language detection is done via [cld2](https://github.com/CLD2Owners/cld2)
 - Dictionary is based on data from Wiktionary, exported by [Kaikki](https://kaikki.org/)
@@ -103,7 +42,7 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 - ASR/STT uses [TinyASR](https://github.com/dkaraush/tinyasr)
 - PDF surgery uses [mupdf](https://github.com/ArtifexSoftware/mupdf) and [lopdf](https://github.com/J-F-Liu/lopdf)
 - Inference engines are:
-  - Translation models: [slimt](https://github.com/jerinphilip/slimt)
+  - Translation runtime uses [llama.cpp](https://github.com/ggml-org/llama.cpp) on 64-bit Android.
   - Paddle OCR, TTS, document alignment: [MNN](https://github.com/alibaba/MNN/)
 
 ## Features & How to Use

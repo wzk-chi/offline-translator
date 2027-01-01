@@ -178,7 +178,9 @@ fun TranslationField(
               iconRes = R.drawable.alt_route,
               contentDescription =
                 stringResource(
-                  if (tapMode == OutputTapMode.Alternatives) {
+                  if (text.alternatives.isEmpty()) {
+                    R.string.hy_alternative
+                  } else if (tapMode == OutputTapMode.Alternatives) {
                     R.string.a11y_alternatives_mode_on
                   } else {
                     R.string.a11y_alternatives_mode_off

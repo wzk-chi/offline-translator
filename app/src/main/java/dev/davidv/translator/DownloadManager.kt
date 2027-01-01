@@ -67,9 +67,66 @@ class DownloadManager(
   // Languages share speech models, and every model shares the voice detector.
   private val asrLock = Mutex()
 
+  private val modelLock = Mutex()
+  internal val modelStore get() = HyModelStore(context, filePathManager.currentBaseDir())
+  private val setupPrefs = context.getSharedPreferences("hy_setup", Context.MODE_PRIVATE)
+  private val pending = MutableStateFlow(restorePending())
+  internal val pendingModel: StateFlow<DownloadRequest.Model?> = pending.asStateFlow()
+
+  private fun restorePending(): DownloadRequest.Model? {
+    val catalog = catalogRepository.catalog.value
+    val tier = HyModel.entries.find { it.key == setupPrefs.getString("tier", null) } ?: return null
+    val source = setupPrefs.getString("source", null)
+    val target = setupPrefs.getString("target", null)
+    val pair = if (source != null && target != null) MainLanguagePair(source, target) else null
+    val extras = setupPrefs.getStringSet("features", emptySet()).orEmpty().mapNotNull { item ->
+      val fields = item.split(':', limit = 3)
+      val lang = fields.getOrNull(1)?.let(catalog::languageByCode) ?: return@mapNotNull null
+      when (fields.first()) {
+        "core" -> DownloadRequest.Core(lang)
+        "dictionary" -> DownloadRequest.Dictionary(lang)
+        "asr" -> DownloadRequest.Asr(lang)
+        "tts" -> fields.getOrNull(2)?.let { DownloadRequest.Tts(lang, it) }
+        else -> null
+      }
+    }
+    return DownloadRequest.Model(tier, pair, extras)
+  }
+
+  private fun savePending(request: DownloadRequest.Model?) {
+    val features = request?.extras.orEmpty().mapNotNull { extra ->
+      when (extra) {
+        is DownloadRequest.Core -> "core:${extra.language.code}"
+        is DownloadRequest.Dictionary -> "dictionary:${extra.language.code}"
+        is DownloadRequest.Asr -> "asr:${extra.language.code}"
+        is DownloadRequest.Tts -> "tts:${extra.language.code}:${extra.packId}"
+        else -> null
+      }
+    }
+    setupPrefs.edit().clear().putString("tier", request?.tier?.key)
+      .putString("source", request?.pair?.sourceCode).putString("target", request?.pair?.targetCode)
+      .putStringSet("features", features.toSet()).apply()
+    pending.value = request
+  }
+
+  internal fun abandonModel() {
+    synchronized(lock) {
+      cancel(DownloadId.Model)
+      savePending(null)
+    }
+  }
+
   fun enqueue(request: DownloadRequest) {
+    // Core now installs only the shared OCR and language support assets.
+    when (request) {
+      is DownloadRequest.Asr -> enqueue(DownloadRequest.Core(request.language))
+      is DownloadRequest.Dictionary -> enqueue(DownloadRequest.Core(request.language))
+      is DownloadRequest.Tts -> enqueue(DownloadRequest.Core(request.language))
+      else -> Unit
+    }
     synchronized(lock) {
       if (request.id in runs) return
+      if (request is DownloadRequest.Model) savePending(request)
       val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { execute(request) }
       runs[request.id] = job
       published.value += request.id to DownloadStatus.Queued
@@ -92,6 +149,7 @@ class DownloadManager(
         is DownloadRequest.Tts ->
           ttsLanguageLocks.getOrPut(request.language.code) { Mutex() }.withLock { install(request, run) }
         is DownloadRequest.Asr -> asrLock.withLock { install(request, run) }
+        is DownloadRequest.Model -> modelLock.withLock { installModel(request, run) }
         DownloadRequest.Catalog -> fetchCatalog(run)
         else -> install(request, run)
       }
@@ -111,11 +169,36 @@ class DownloadManager(
     }
   }
 
+  internal fun missingBytes(requests: List<DownloadRequest>, catalog: LanguageCatalog): Long =
+    requests.flatMap { planFor(it, catalog)?.tasks.orEmpty() }
+      .distinctBy { it.installPath }.sumOf { it.sizeBytes.toLong() }
+
+  private suspend fun installModel(request: DownloadRequest.Model, run: Job) {
+    val store = modelStore
+    val tier = request.tier
+    if (tier == null) {
+      store.uninstall()
+    } else {
+      val needed = store.remaining(tier) + missingBytes(request.extras, catalogRepository.catalog.value)
+      val space = filePathManager.currentBaseDir().usableSpace
+      check(space >= needed) { context.getString(R.string.hy_space, (needed - space) / 1_000_000L + 1) }
+      store.install(tier) { done -> publish(request.id, run, DownloadStatus.Running(done, tier.bytes)) }
+      request.pair?.let { pair -> settingsManager.update { it.copy(lastMainPair = pair) } }
+    }
+    catalogRepository.refresh()
+    // Extras use their own queue ids and can finish after the first text translation.
+    request.extras.distinctBy { it.id }.forEach(::enqueue)
+    synchronized(lock) {
+      if (runs[request.id] === run) savePending(null)
+    }
+  }
+
   private suspend fun install(
     request: DownloadRequest,
     run: Job,
   ) {
     val plan = planFor(request, catalogRepository.catalog.value) ?: error("Catalog has nothing to download for $request")
+    if (plan.tasks.isEmpty() && request is DownloadRequest.Core) return
     publish(request.id, run, DownloadStatus.Running(0, plan.totalSize.toLong()))
     installer.installPlan(plan) { bytes -> addProgress(request.id, run, bytes) }
     when (request) {
@@ -137,7 +220,7 @@ class DownloadManager(
       is DownloadRequest.Tts -> catalog.planDownload(request.language.code, Feature.TTS, request.packId)
       is DownloadRequest.Asr -> catalog.planDownload(request.language.code, Feature.ASR)
       is DownloadRequest.OcrUpgrade -> catalog.planOcrEngineUpgrades(request.languages.map { it.code }, request.engine)
-      is DownloadRequest.TranslationUpgrade -> catalog.planTranslationUpgrades(request.languages.map { it.code })
+      is DownloadRequest.Model -> error("Model weights have their own manifest")
       is DownloadRequest.TtsUpgrade -> catalog.planTtsUpgrades(request.languages.map { it.code })
       is DownloadRequest.Support -> catalog.planSupportDownloadByKind(request.kind.wire)
       DownloadRequest.Repair -> catalog.planRepair()
@@ -147,6 +230,10 @@ class DownloadManager(
   private suspend fun fetchCatalog(run: Job) {
     publish(DownloadId.Catalog, run, DownloadStatus.Running(0, 0))
     val url = settingsManager.settings.value.catalogIndexUrl
+    if (url.isBlank()) {
+      catalogRepository.refresh()
+      return
+    }
     installer.downloadFile(url, filePathManager.getCatalogFile())
     Log.i(TAG, "Downloaded catalog from $url")
     catalogRepository.reloadIndex()
@@ -162,7 +249,7 @@ class DownloadManager(
       is DownloadRequest.Tts -> context.getString(R.string.download_failed_tts, request.language.displayName)
       is DownloadRequest.Asr -> context.getString(R.string.download_failed_asr, request.language.displayName)
       is DownloadRequest.OcrUpgrade -> context.getString(R.string.download_failed_ocr_batch)
-      is DownloadRequest.TranslationUpgrade -> context.getString(R.string.download_failed_translation_batch)
+      is DownloadRequest.Model -> error.message ?: context.getString(R.string.hy_incomplete)
       is DownloadRequest.TtsUpgrade -> context.getString(R.string.download_failed_tts_batch)
       is DownloadRequest.Support ->
         when (request.kind) {

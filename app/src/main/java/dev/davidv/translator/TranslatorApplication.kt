@@ -19,6 +19,7 @@ package dev.davidv.translator
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -38,6 +39,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class TranslatorApplication : Application() {
+  private var lowMemoryDevice = false
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (::catalogRepository.isInitialized && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+      appScope.launch {
+        uniffi.bindings.releaseHyModel(lowMemoryDevice || level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+      }
+    }
+  }
+
   lateinit var settingsManager: SettingsManager
   val translationHistoryStore by lazy { TranslationHistoryStore(this) }
   lateinit var languageMetadataManager: LanguageMetadataManager
@@ -106,6 +118,10 @@ class TranslatorApplication : Application() {
     settingsManager = SettingsManager(this)
     filePathManager = FilePathManager(this, settingsManager.settings)
     catalogRepository = CatalogRepository.open(this, filePathManager)
+    val memory = checkNotNull(getSystemService(android.app.ActivityManager::class.java))
+    val info = android.app.ActivityManager.MemoryInfo().also { memory.getMemoryInfo(it) }
+    lowMemoryDevice = memory.isLowRamDevice || info.totalMem < 5_000_000_000L
+    uniffi.bindings.releaseHyModel(lowMemoryDevice || info.lowMemory)
     launchAppEffects(appScope, this, settingsManager, catalogRepository)
 
     val languagesFlow =

@@ -45,7 +45,7 @@ sealed interface DownloadId {
     val engine: String,
   ) : DownloadId
 
-  data object TranslationUpgrade : DownloadId
+  data object Model : DownloadId
 
   data object TtsUpgrade : DownloadId
 
@@ -93,10 +93,12 @@ sealed interface DownloadRequest {
     override val id: DownloadId get() = DownloadId.OcrUpgrade(engine)
   }
 
-  data class TranslationUpgrade(
-    val languages: List<Language>,
+  data class Model(
+    val tier: HyModel?,
+    val pair: MainLanguagePair? = null,
+    val extras: List<DownloadRequest> = emptyList(),
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.TranslationUpgrade
+    override val id: DownloadId get() = DownloadId.Model
   }
 
   data class TtsUpgrade(

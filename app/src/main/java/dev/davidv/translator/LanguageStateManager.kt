@@ -53,22 +53,11 @@ data class LanguageAvailabilityState(
 
   fun allLanguages(): List<Language> = all
 
-  // Every installed pair pivots through English, so X is a source exactly when its X→en model is
-  // in and a target exactly when its en→X model is. Some catalog languages ship only X→en, so
-  // "installed" alone says nothing about which side a language can take. English needs no model
-  // of its own, which makes it a source only once some en→X is installed and a target only once
-  // some X→en is.
-  private val englishIsSource = availableLanguages.any { !it.language.isEnglish && it.availability.hasFromEnglish }
-  private val englishIsTarget = availableLanguages.any { !it.language.isEnglish && it.availability.hasToEnglish }
-
-  private fun isSource(entry: LanguageAvailabilityEntry): Boolean =
-    if (entry.language.isEnglish) englishIsSource else entry.availability.hasToEnglish
-
-  private fun isTarget(entry: LanguageAvailabilityEntry): Boolean =
-    if (entry.language.isEnglish) englishIsTarget else entry.availability.hasFromEnglish
+  private fun isSource(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasToEnglish
+  private fun isTarget(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasFromEnglish
 
   private val sources = availableLanguages.filter(::isSource).map { it.language }
-  val speechSources = sources.filter { availabilityFor(it)?.asrFiles == true }
+  val speechSources = all.filter { availabilityFor(it)?.asrFiles == true }
   private val ocrSources = sources.filter { availabilityFor(it)?.ocrFiles == true }
   private val targets = availableLanguages.filter(::isTarget).map { it.language }
 

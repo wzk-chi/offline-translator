@@ -849,10 +849,11 @@ impl CatalogHandle {
         from_code: String,
         to_code: String,
         text: String,
+        request: Arc<HyRequest>,
     ) -> Result<translator::TranslationWithAlternatives, CatalogError> {
-        self.session
+        translator::bergamot::with_cancel(request.cancelled.clone(), || self.session
             .translate_text_with_alternatives(&from_code, &to_code, &text)
-            .map_err(CatalogError::from)
+            .map_err(CatalogError::from))
     }
 
     fn steer(
@@ -861,10 +862,11 @@ impl CatalogHandle {
         to_code: String,
         source: String,
         forced_prefix: String,
+        request: Arc<HyRequest>,
     ) -> Result<translator::TranslationWithAlternatives, CatalogError> {
-        self.session
+        translator::bergamot::with_cancel(request.cancelled.clone(), || self.session
             .steer(&from_code, &to_code, &source, &forced_prefix)
-            .map_err(CatalogError::from)
+            .map_err(CatalogError::from))
     }
 
     fn translate_mixed_texts(
@@ -1498,5 +1500,21 @@ impl From<ScreenRegion> for translator::live_screen::NormRect {
 impl CatalogHandle {
     pub(crate) fn session_arc(&self) -> Arc<translator::TranslatorSession> {
         Arc::clone(&self.session)
+    }
+}
+
+/// Per-call cancellation; a new keystroke must never abort a document or HTTP request.
+#[derive(uniffi::Object, Default)]
+pub struct HyRequest {
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[uniffi::export]
+impl HyRequest {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> { Arc::new(Self::default()) }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }

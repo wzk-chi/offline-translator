@@ -45,10 +45,6 @@ def dedupe_files_by_install_path(files: list[dict]) -> list[dict]:
     return deduped
 
 
-def make_translation_pack_id(src: str, tgt: str) -> str:
-    return f"translate-{src}-{tgt}"
-
-
 def make_ocr_pack_id(engine: str, language_code: str) -> str:
     return f"ocr-{engine}-{language_code}"
 
@@ -76,11 +72,6 @@ def language_meta_entry(lang: dict) -> dict:
 
 def add_language_asset_ref(language_entry: dict, feature: str, ref) -> None:
     assets = language_entry["assets"]
-    if feature == "translate":
-        bucket = assets.setdefault("translate", [])
-        if ref not in bucket:
-            bucket.append(ref)
-        return
     if feature == "support":
         bucket = assets.setdefault("support", [])
         if ref not in bucket:
@@ -89,52 +80,7 @@ def add_language_asset_ref(language_entry: dict, feature: str, ref) -> None:
     assets[feature] = ref
 
 
-# p1 keeps the legacy flat `bin/<name>` so models already installed at that path
-# still resolve; p2+ upgrade variants share the same file names (same pack infix)
-# so they MUST live in a distinct dir or they collide with the flat p1 file. They
-# are namespaced by `<pair>/<version>` from the source path. The runtime loads
-# whichever file the planner resolves per role (highest priority present), so the
-# split path is invisible to it — no on-startup migration needed.
-def translation_install_path(name: str, source_path: str, priority: int) -> str:
-    if priority < 2:
-        return f"bin/{name}"
-    parts = source_path.split("/")  # models/<pair>/<version>/exported/<file>
-    if len(parts) < 4:
-        return f"bin/{name}"
-    return f"bin/{parts[1]}/{parts[2]}/{name}"
-
-
-def translation_pack_files(direction: dict, translation_base_url: str) -> list[dict]:
-    def entry(file_info: dict, role: str, priority: int) -> dict:
-        return make_file(
-            name=file_info["name"],
-            size_bytes=int(file_info["sizeBytes"]),
-            install_path=translation_install_path(
-                file_info["name"], file_info["path"], priority
-            ),
-            url=f"{translation_base_url}/{file_info['path']}",
-            role=role,
-            priority=priority,
-            source_path=file_info["path"],
-        )
-
-    files = []
-    for variant in direction["variants"]:
-        priority = variant["priority"]
-        files.append(entry(variant["model"], "model", priority))
-        files.append(entry(variant["lex"], "lex", priority))
-        src_vocab = variant["srcVocab"]
-        tgt_vocab = variant["tgtVocab"]
-        if src_vocab["name"] == tgt_vocab["name"]:
-            files.append(entry(src_vocab, "vocab", priority))
-        else:
-            files.append(entry(src_vocab, "srcVocab", priority))
-            files.append(entry(tgt_vocab, "tgtVocab", priority))
-    return dedupe_files_by_install_path(files)
-
-
 def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
-    translation_base_url = language_index["translationModelsBaseUrl"].rstrip("/")
     dictionary_base_url = language_index["dictionaryBaseUrl"].rstrip("/")
     dictionary_version = language_index["dictionaryVersion"]
 
@@ -153,27 +99,6 @@ def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
     for lang in sorted(language_index["languages"], key=lambda item: item["code"]):
         code = lang["code"]
         language_entry = languages_v2[code]
-
-        for direction_key, from_code, to_code in (
-            ("toEnglish", code, "en"),
-            ("fromEnglish", "en", code),
-        ):
-            direction = lang.get(direction_key)
-            if direction is None:
-                continue
-
-            pack_id = make_translation_pack_id(from_code, to_code)
-            packs[pack_id] = {
-                "feature": "translation",
-                "from": from_code,
-                "to": to_code,
-                "experimental": bool(direction["experimental"]),
-                "files": translation_pack_files(direction, translation_base_url),
-                "dependsOn": [],
-            }
-            add_language_asset_ref(language_entry, "translate", pack_id)
-            add_language_asset_ref(languages_v2[from_code], "translate", pack_id)
-            add_language_asset_ref(languages_v2[to_code], "translate", pack_id)
 
         for extra_file in lang.get("extraFiles", []):
             support_pack_id = make_support_pack_id(code, extra_file)
@@ -230,9 +155,8 @@ def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
     validate_manifest(languages_v2, packs)
 
     return {
-        "formatVersion": 6,
+        "formatVersion": 7,
         "generatedAt": int(time.time()),
-        "translationModelsBaseUrl": translation_base_url,
         "dictionaryBaseUrl": dictionary_base_url,
         "dictionaryVersion": dictionary_version,
         "sources": {
@@ -249,8 +173,6 @@ def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
 def normalize_language_assets(languages_v2: dict) -> None:
     for entry in languages_v2.values():
         assets = entry["assets"]
-        if "translate" in assets:
-            assets["translate"] = sorted(set(assets["translate"]))
         if "support" in assets:
             assets["support"] = sorted(set(assets["support"]))
 
@@ -261,10 +183,6 @@ def validate_manifest(languages: dict, packs: dict) -> None:
 
     for language_code, entry in languages.items():
         assets = entry["assets"]
-
-        for pack_id in assets.get("translate", []):
-            if pack_id not in pack_ids:
-                raise ValueError(f"{language_code}: missing translation pack {pack_id}")
 
         dictionary_pack = assets.get("dictionary")
         if dictionary_pack is not None and dictionary_pack not in pack_ids:
@@ -306,8 +224,7 @@ def validate_manifest(languages: dict, packs: dict) -> None:
 
     for pack_id, pack in packs.items():
         if pack["feature"] == "translation":
-            if pack["from"] not in language_codes or pack["to"] not in language_codes:
-                raise ValueError(f"{pack_id}: unknown translation endpoints")
+            raise ValueError(f"{pack_id}: translation weights belong in the global model manifest")
         if "language" in pack and pack["language"] not in language_codes:
             # PPOCR OCR packs use the `language` slot to carry a script slug
             # (or "_detector"), not a real language code — by design, one rec

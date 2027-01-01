@@ -18,6 +18,10 @@
 package dev.davidv.translator
 
 import android.util.Log
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import uniffi.bindings.HyRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -39,7 +43,7 @@ class TranslationService(
 
   private suspend fun <T> onEngine(translate: suspend () -> T): T = engineTurn.withLock { withContext(Dispatchers.IO) { translate() } }
 
-  // Requires the translation pair to be installed.
+  // The native context is shared by every language direction.
   suspend fun preloadModel(
     from: Language,
     to: Language,
@@ -89,7 +93,9 @@ class TranslationService(
     to: Language,
     text: String,
   ): TranslationResult =
-    translateWithAlternatives(from, to, text, "Translation") { it.translateTextWithAlternatives(from, to, text) }
+    translateWithAlternatives(to, text, "Translation") { catalog, request ->
+      catalog.translateTextWithAlternatives(from, to, text, request)
+    }
 
   /**
    * Re-translate [source] forcing [forcedPrefix] as the start of the output
@@ -102,21 +108,30 @@ class TranslationService(
     source: String,
     forcedPrefix: String,
   ): TranslationResult =
-    translateWithAlternatives(from, to, source, "Steer") { it.steer(from, to, source, forcedPrefix) }
+    translateWithAlternatives(to, source, "Steer") { catalog, request ->
+      catalog.steer(from, to, source, forcedPrefix, request)
+    }
 
   private suspend fun translateWithAlternatives(
-    from: Language,
     to: Language,
     source: String,
     operation: String,
-    translate: (LanguageCatalog) -> TranslationWithAlternatives,
+    translate: (LanguageCatalog, HyRequest) -> TranslationWithAlternatives,
   ): TranslationResult =
     onEngine {
       val translation =
         try {
-          translate(catalogRepository.catalog.value)
+          suspendCancellableCoroutine<TranslationWithAlternatives> { continuation ->
+            val request = HyRequest()
+            continuation.invokeOnCancellation { request.cancel() }
+            try {
+              continuation.resume(translate(catalogRepository.catalog.value, request))
+            } catch (e: Exception) {
+              continuation.resumeWithException(e)
+            }
+          }
         } catch (e: CatalogException.MissingAsset) {
-          return@onEngine TranslationResult.Error("Language pair ${from.code} -> ${to.code} not installed")
+          return@onEngine TranslationResult.Error("Translation model unavailable")
         } catch (e: CatalogException.Other) {
           Log.e("TranslationService", "$operation failed", e)
           return@onEngine TranslationResult.Error("$operation failed: ${e.message}")
@@ -138,7 +153,7 @@ class TranslationService(
   /**
    * Abort the in-flight document translation. Non-suspending so the cancel
    * button can call it directly; the cached catalog is the same instance
-   * running the translation, so slimt's workers stop within ~one batch.
+   * running the translation, so generation stops at the next cancellation check.
    */
   fun cancelDocumentTranslation() {
     catalogRepository.catalog.value.cancelOngoingWork()
@@ -161,7 +176,7 @@ class TranslationService(
           catalog.translateDocumentPath(inputPath, outputPath, from, to, pdfImages, txtLayout, onProgress, isCancelled),
         )
       } catch (e: CatalogException.MissingAsset) {
-        Result.failure(IllegalStateException("Language pair ${from.code} -> ${to.code} not installed", e))
+        Result.failure(IllegalStateException("Translation model unavailable", e))
       } catch (e: CatalogException.Cancelled) {
         // User-initiated cancel — not an error, no stack trace logged.
         Result.failure(kotlinx.coroutines.CancellationException("translation cancelled"))

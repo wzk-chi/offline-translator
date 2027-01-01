@@ -675,6 +675,9 @@ fun TranslatorApp(
                 }
               }
               val onSettings: () -> Unit = { navController.navigate("settings") }
+              LaunchedEffect(selection, showHistory) {
+                if (!showHistory && selection is MainSelection.Ready) onDone()
+              }
               if (viewModel.hasConversationHome) {
                 // Same Scaffold + surfaceContainer layout as MainScreen so status bar,
                 // navigation bar and list background all paint one continuous surface.
@@ -682,9 +685,6 @@ fun TranslatorApp(
                 Scaffold(
                   modifier = Modifier.fillMaxSize(),
                   containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                  bottomBar = {
-                    if (!showHistory) LanguageSetupDoneBar(enabled = languageState.hasLanguages, onDone = onDone)
-                  },
                 ) { paddingValues ->
                   Column(
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
@@ -694,7 +694,6 @@ fun TranslatorApp(
                       onHistoryChange = changeHistory,
                       onSettings = onSettings,
                       showTitle = showHistory,
-                      showPageSwitch = showHistory,
                       modifier = Modifier.padding(horizontal = AppLayout.dimens.screenHorizontalPadding),
                     )
                     if (showHistory) {
@@ -704,6 +703,7 @@ fun TranslatorApp(
                       )
                     } else {
                       LanguageSetupContent(
+                        onDone = onDone,
                         settingsManager = viewModel.settingsManager,
                         languageStateManager = viewModel.languageStateManager,
                         languageMetadataManager = viewModel.languageMetadataManager,
@@ -774,6 +774,8 @@ fun TranslatorApp(
                     speech = speech,
                     onMessage = viewModel::handleMessage,
                     onSteerPreview = translation::steerPreview,
+                    onSentencePreview = translation::sentencePreview,
+                    onApplySentence = translation::applySentence,
                     canSwapLanguages = if (image != null && upperInput) {
                       mainCatalog.canSwapLanguages(currentFrom, currentTo)
                     } else canSwap,

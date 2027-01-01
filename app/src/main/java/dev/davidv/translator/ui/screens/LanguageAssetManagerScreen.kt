@@ -104,6 +104,7 @@ import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.encodeVoiceOverride
 import dev.davidv.translator.inFlightProgress
 import dev.davidv.translator.languageNameComparator
+import dev.davidv.translator.languageExtras
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.parseVoiceOverride
 import dev.davidv.translator.prioritize
@@ -136,7 +137,7 @@ private fun ttsStatuses(downloads: Map<DownloadId, DownloadStatus>): Map<Languag
   return result
 }
 
-private sealed class FavoriteEvent {
+internal sealed class FavoriteEvent {
   data class Star(
     val language: Language,
   ) : FavoriteEvent()
@@ -163,15 +164,6 @@ private data class PaddleUpgrade(
 ) {
   companion object {
     val EMPTY = PaddleUpgrade(emptyList(), 0L)
-  }
-}
-
-private data class TranslationUpgrade(
-  val languages: List<Language>,
-  val totalBytes: Long,
-) {
-  companion object {
-    val EMPTY = TranslationUpgrade(emptyList(), 0L)
   }
 }
 
@@ -574,7 +566,7 @@ private fun SampleButton(
 }
 
 @Composable
-private fun FavoriteButton(
+internal fun FavoriteButton(
   isFavorite: Boolean,
   language: Language,
   onEvent: (FavoriteEvent) -> Unit,
@@ -612,46 +604,45 @@ private data class LanguageFeatureRow(
 )
 
 @Immutable
-private data class LanguageAssetRow(
+internal data class LanguageAssetRow(
   val language: Language,
   val name: String,
   val hasPpocr: Boolean,
   val availability: LangAvailability,
   val dictionaryInfo: DictionaryInfo?,
-  val translationVisible: Boolean,
+  val hasCoreAssets: Boolean,
   val dictionaryVisible: Boolean,
   val ttsVisible: Boolean,
   val asrVisible: Boolean,
-  val translationSizeBytes: Long,
+  val coreSizeBytes: Long,
   val ttsSizeBytes: Long,
   val asrSizeBytes: Long,
 ) {
-  val translationInstalled: Boolean get() = translationVisible && availability.translatorFiles
+  val coreInstalled: Boolean get() = hasCoreAssets && hasPpocr
   val dictionaryInstalled: Boolean get() = dictionaryVisible && availability.dictionaryFiles
   val ttsInstalled: Boolean get() = ttsVisible && availability.ttsFiles
   val asrInstalled: Boolean get() = asrVisible && availability.asrFiles
   val searchText = listOf(name, language.displayName, language.shortDisplayName, language.code).joinToString(" ").lowercase()
-  val sizeLabel = formatSize(translationSizeBytes + (dictionaryInfo?.size ?: 0L) + ttsSizeBytes + asrSizeBytes)
-  private val visibleFeatureCount = listOf(translationVisible, dictionaryVisible, ttsVisible, asrVisible).count { it }
+  val sizeLabel = formatSize(coreSizeBytes + (dictionaryInfo?.size ?: 0L) + ttsSizeBytes + asrSizeBytes)
+  private val visibleFeatureCount = listOf(hasCoreAssets, dictionaryVisible, ttsVisible, asrVisible).count { it }
   val installedFeatures: Set<Feature> =
     setOfNotNull(
-      Feature.CORE.takeIf { translationInstalled },
+      Feature.CORE.takeIf { coreInstalled },
       Feature.TTS.takeIf { ttsInstalled },
       Feature.ASR.takeIf { asrInstalled },
       Feature.DICTIONARY.takeIf { dictionaryInstalled },
     )
   private val installedFeatureCount = installedFeatures.size
   val fullyInstalled: Boolean get() = visibleFeatureCount > 0 && installedFeatureCount == visibleFeatureCount
-  val partiallyInstalled: Boolean get() = installedFeatureCount in 1 until visibleFeatureCount
 }
 
-private data class AssetIndex(
+internal data class AssetIndex(
   val catalog: LanguageCatalog,
   val rows: List<LanguageAssetRow>,
   val repairBytes: Long,
 )
 
-private suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale): AssetIndex =
+internal suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale, includeTextOnly: Boolean = false): AssetIndex =
   withContext(Dispatchers.Default) {
     val rows =
       catalog.languageRows
@@ -660,24 +651,24 @@ private suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale): A
           val language = entry.language
           val availability = entry.availability
           val dictInfo = catalog.dictionaryInfoFor(language)
-          val translationVisible = !language.isEnglish
+          val hasCoreAssets = catalog.availableOcrEngines(language.code).isNotEmpty()
           val dictionaryVisible = dictInfo != null
           val ttsVisible = catalog.hasTtsVoices(language.code)
           val asrVisible = catalog.hasSpeechModel(language.code)
-          if (!translationVisible && !dictionaryVisible && !ttsVisible && !asrVisible) {
+          if (!includeTextOnly && !hasCoreAssets && !dictionaryVisible && !ttsVisible && !asrVisible) {
             null
           } else {
             LanguageAssetRow(
               language = language,
               name = language.localizedName(locale),
-              hasPpocr = PPOCR_ENGINE in catalog.installedOcrEngines(language.code),
+              hasPpocr = availability.ocrFiles,
               availability = availability,
               dictionaryInfo = dictInfo,
-              translationVisible = translationVisible,
+              hasCoreAssets = hasCoreAssets,
               dictionaryVisible = dictionaryVisible,
               ttsVisible = ttsVisible,
               asrVisible = asrVisible,
-              translationSizeBytes = if (translationVisible) catalog.sizeBytesForFeature(language.code, Feature.CORE) else 0L,
+              coreSizeBytes = if (hasCoreAssets) catalog.sizeBytesForFeature(language.code, Feature.CORE) else 0L,
               ttsSizeBytes = if (ttsVisible) catalog.sizeBytesForFeature(language.code, Feature.TTS) else 0L,
               asrSizeBytes = if (asrVisible) catalog.sizeBytesForFeature(language.code, Feature.ASR) else 0L,
             )
@@ -689,7 +680,6 @@ private suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale): A
 
 private data class AssetUpgrades(
   val ocr: PaddleUpgrade = PaddleUpgrade.EMPTY,
-  val translation: TranslationUpgrade = TranslationUpgrade.EMPTY,
   val tts: TtsUpgrade = TtsUpgrade.EMPTY,
 )
 
@@ -708,18 +698,6 @@ private fun planUpgrades(catalog: LanguageCatalog, rows: List<LanguageAssetRow>)
       }
     }
 
-  val translationUpgrade =
-    run {
-      val codes = catalog.translationUpgradeLanguageCodes().toSet()
-      val languages = rows.map { it.language }.filter { it.code in codes }
-      val plan = catalog.planTranslationUpgrades(languages.map { it.code })
-      if (plan.tasks.isEmpty()) {
-        TranslationUpgrade.EMPTY
-      } else {
-        TranslationUpgrade(languages = languages, totalBytes = plan.totalSize.toLong())
-      }
-    }
-
   val ttsUpgrade =
     run {
       val codes = catalog.ttsUpgradeLanguageCodes().toSet()
@@ -732,11 +710,11 @@ private fun planUpgrades(catalog: LanguageCatalog, rows: List<LanguageAssetRow>)
       }
     }
 
-  return AssetUpgrades(ppocrModelUpgrade, translationUpgrade, ttsUpgrade)
+  return AssetUpgrades(ppocrModelUpgrade, ttsUpgrade)
 }
 
 private data class RowDownloads(
-  val translation: DownloadStatus?,
+  val core: DownloadStatus?,
   val dictionary: DownloadStatus?,
   val tts: DownloadStatus?,
   val asr: DownloadStatus?,
@@ -761,7 +739,7 @@ fun LanguageAssetManagerScreen(
     derivedStateOf {
       downloadState.value.filter { (id, status) ->
         (id == DownloadId.Catalog || id == DownloadId.Repair || id is DownloadId.OcrUpgrade ||
-          id == DownloadId.TranslationUpgrade || id == DownloadId.TtsUpgrade) && status.inFlightProgress != null
+          id == DownloadId.TtsUpgrade) && status.inFlightProgress != null
       }.keys
     }
   }
@@ -785,8 +763,8 @@ fun LanguageAssetManagerScreen(
   }
   val allRows = assetIndex?.rows.orEmpty()
   val normalizedFilter = filterQuery.trim().lowercase()
-  val rows = remember(allRows, normalizedFilter) {
-    if (normalizedFilter.isEmpty()) allRows else allRows.filter { normalizedFilter in it.searchText }
+  val rows = remember(allRows, normalizedFilter, languageMetadata) {
+    allRows.filter { normalizedFilter in it.searchText }.sortedByDescending { languageMetadata[it.language]?.favorite == true }
   }
   val currentIndex = assetIndex?.catalog === catalog
   val repairPlanSize = if (currentIndex) assetIndex?.repairBytes ?: 0L else 0L
@@ -796,13 +774,12 @@ fun LanguageAssetManagerScreen(
     if (currentIndex && rows.isNotEmpty()) value = withContext(Dispatchers.Default) { planUpgrades(catalog, rows) }
   }
   val ppocrModelUpgrade = upgrades.ocr
-  val translationUpgrade = upgrades.translation
   val ttsUpgrade = upgrades.tts
 
-  // Sharing a model with a language nobody set up is not worth a warning.
+  // Shared listening models are independent of the global translation model.
   fun asrSharedWith(language: Language): List<Language> =
     catalog.speechModelLanguages(language.code).filter {
-      it.code != language.code && (it.isEnglish || catalog.availabilityFor(it)?.translatorFiles == true)
+      it.code != language.code && catalog.availabilityFor(it)?.asrFiles == true
     }
 
   fun deleteFeatures(
@@ -850,6 +827,7 @@ fun LanguageAssetManagerScreen(
           .fillMaxSize()
           .padding(horizontal = dimens.assetListHorizontalPadding),
     ) {
+      ModelManagement(downloadManager, catalog)
       LanguageFilterField(
         query = filterQuery,
         onQueryChange = { filterQuery = it },
@@ -865,26 +843,11 @@ fun LanguageAssetManagerScreen(
 
       if (ppocrModelUpgrade.languages.isNotEmpty()) {
         UpgradeCard(
-          text = stringResource(R.string.langmgr_ocr_upgrade_available),
+          text = stringResource(R.string.hy_resource_update),
           totalBytes = ppocrModelUpgrade.totalBytes,
           isDownloading = DownloadId.OcrUpgrade(PPOCR_ENGINE) in activeTasks,
           onDownload = {
             downloadManager.enqueue(DownloadRequest.OcrUpgrade(ppocrModelUpgrade.languages, PPOCR_ENGINE))
-          },
-        )
-      }
-
-      if (translationUpgrade.languages.isNotEmpty()) {
-        UpgradeCard(
-          text =
-            stringResource(
-              R.string.langmgr_translation_upgrade_available,
-              translationUpgrade.languages.joinToString(", ") { it.displayName },
-            ),
-          totalBytes = translationUpgrade.totalBytes,
-          isDownloading = DownloadId.TranslationUpgrade in activeTasks,
-          onDownload = {
-            downloadManager.enqueue(DownloadRequest.TranslationUpgrade(translationUpgrade.languages))
           },
         )
       }
@@ -933,7 +896,7 @@ fun LanguageAssetManagerScreen(
             zebra = index % 2 == 1,
             expanded = expanded,
             isFavorite = languageMetadata[row.language]?.favorite ?: false,
-            translationDownloadStatus = status.translation,
+            coreDownloadStatus = status.core,
             dictionaryDownloadStatus = status.dictionary,
             ttsDownloadStatus = status.tts,
             asrDownloadStatus = status.asr,
@@ -953,13 +916,6 @@ fun LanguageAssetManagerScreen(
                   languageMetadataManager.updateLanguage(event.language, current.copy(favorite = false))
                 }
               }
-            },
-            onDownloadTranslation = {
-              downloadManager.enqueue(DownloadRequest.Core(row.language))
-            },
-            onDeleteTranslation = { requestDelete(row.language, setOf(Feature.CORE)) },
-            onCancelTranslation = {
-              downloadManager.cancel(DownloadId.Core(row.language))
             },
             onDownloadDictionary = {
               downloadManager.enqueue(DownloadRequest.Dictionary(row.language))
@@ -982,21 +938,8 @@ fun LanguageAssetManagerScreen(
               downloadManager.cancel(DownloadId.Asr(row.language))
             },
             onDownloadAll = {
-              if (row.translationVisible && !row.translationInstalled) {
-                downloadManager.enqueue(DownloadRequest.Core(row.language))
-              }
-              if (row.dictionaryVisible && !row.dictionaryInstalled) {
-                downloadManager.enqueue(DownloadRequest.Dictionary(row.language))
-              }
-              if (row.ttsVisible && !row.ttsInstalled) {
-                // A catalog refresh can remove the default pack while the old row is visible.
-                catalog.defaultTtsPackIdForLanguage(row.language.code)?.let { packId ->
-                  downloadManager.enqueue(DownloadRequest.Tts(row.language, packId))
-                }
-              }
-              if (row.asrVisible && !row.asrInstalled) {
-                downloadManager.enqueue(DownloadRequest.Asr(row.language))
-              }
+              catalog.languageExtras(row.language, setOf(Feature.CORE, Feature.ASR, Feature.TTS, Feature.DICTIONARY))
+                .forEach(downloadManager::enqueue)
             },
             onDeleteAll = { requestDelete(row.language, row.installedFeatures) },
             onCancelAll = {
@@ -1088,7 +1031,7 @@ fun LanguageAssetManagerScreen(
 // single line with a placeholder instead.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LanguageFilterField(
+internal fun LanguageFilterField(
   query: String,
   onQueryChange: (String) -> Unit,
 ) {
@@ -1142,15 +1085,12 @@ private fun LanguageAssetCard(
   zebra: Boolean,
   expanded: Boolean,
   isFavorite: Boolean,
-  translationDownloadStatus: DownloadStatus?,
+  coreDownloadStatus: DownloadStatus?,
   dictionaryDownloadStatus: DownloadStatus?,
   ttsDownloadStatus: DownloadStatus?,
   asrDownloadStatus: DownloadStatus?,
   onToggleExpanded: () -> Unit,
   onFavorite: (FavoriteEvent) -> Unit,
-  onDownloadTranslation: () -> Unit,
-  onDeleteTranslation: () -> Unit,
-  onCancelTranslation: () -> Unit,
   onDownloadDictionary: () -> Unit,
   onDeleteDictionary: () -> Unit,
   onCancelDictionary: () -> Unit,
@@ -1163,12 +1103,12 @@ private fun LanguageAssetCard(
   onDeleteAll: () -> Unit,
   onCancelAll: () -> Unit,
 ) {
-  val preferred = translationDownloadStatus
+  val preferred = coreDownloadStatus
     .prioritize(dictionaryDownloadStatus)
     .prioritize(ttsDownloadStatus)
     .prioritize(asrDownloadStatus)
   val inFlight = preferred.inFlightProgress != null
-  val showIndicators = expanded || (row.partiallyInstalled && !inFlight)
+  val showIndicators = expanded && !inFlight
   val dimens = AppLayout.dimens
   val clusterToStarSpacing = if (showIndicators) 8.dp else 2.dp
   val expandLabel = if (expanded) stringResource(R.string.a11y_collapse) else stringResource(R.string.a11y_expand)
@@ -1263,13 +1203,9 @@ private fun LanguageAssetCard(
         val featureRows =
           buildFeatureRows(
             row = row,
-            translationDownloadStatus = translationDownloadStatus,
             dictionaryDownloadStatus = dictionaryDownloadStatus,
             ttsDownloadStatus = ttsDownloadStatus,
             asrDownloadStatus = asrDownloadStatus,
-            onDownloadTranslation = onDownloadTranslation,
-            onDeleteTranslation = onDeleteTranslation,
-            onCancelTranslation = onCancelTranslation,
             onDownloadDictionary = onDownloadDictionary,
             onDeleteDictionary = onDeleteDictionary,
             onCancelDictionary = onCancelDictionary,
@@ -1289,13 +1225,9 @@ private fun LanguageAssetCard(
 
 private fun buildFeatureRows(
   row: LanguageAssetRow,
-  translationDownloadStatus: DownloadStatus?,
   dictionaryDownloadStatus: DownloadStatus?,
   ttsDownloadStatus: DownloadStatus?,
   asrDownloadStatus: DownloadStatus?,
-  onDownloadTranslation: () -> Unit,
-  onDeleteTranslation: () -> Unit,
-  onCancelTranslation: () -> Unit,
   onDownloadDictionary: () -> Unit,
   onDeleteDictionary: () -> Unit,
   onCancelDictionary: () -> Unit,
@@ -1306,19 +1238,6 @@ private fun buildFeatureRows(
   onCancelAsr: () -> Unit,
 ): List<LanguageFeatureRow> {
   val featureRows = mutableListOf<LanguageFeatureRow>()
-
-  if (row.translationVisible) {
-    featureRows +=
-      LanguageFeatureRow(
-        labelRes = R.string.feature_translation,
-        secondaryLabel = formatSize(row.translationSizeBytes),
-        installed = row.translationInstalled,
-        downloadStatus = translationDownloadStatus,
-        onDownload = onDownloadTranslation,
-        onInstalledAction = onDeleteTranslation,
-        onCancel = onCancelTranslation,
-      )
-  }
 
   if (row.dictionaryVisible) {
     featureRows +=
@@ -1408,9 +1327,6 @@ private fun FeatureRow(featureRow: LanguageFeatureRow) {
   }
 }
 
-// Non-translatable single-letter glyph marking the translation feature.
-private const val TRANSLATION_FEATURE_BADGE = "T"
-
 @Composable
 private fun FeaturePresenceIndicators(row: LanguageAssetRow) {
   val installedTint = MaterialTheme.colorScheme.onSurface
@@ -1420,20 +1336,6 @@ private fun FeaturePresenceIndicators(row: LanguageAssetRow) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(AppLayout.dimens.assetStatusIndicatorSpacing),
   ) {
-    if (row.translationVisible) {
-      Text(
-        text = TRANSLATION_FEATURE_BADGE,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.Bold,
-        color =
-          if (row.translationInstalled) {
-            installedTint
-          } else {
-            missingTint
-          },
-      )
-    }
-
     if (row.dictionaryVisible) {
       Icon(
         painter = painterResource(id = R.drawable.dictionary),
