@@ -87,6 +87,9 @@ fun TextIssueContent(
           stringResource(R.string.direction_no_target, issue.to?.localizedName().orEmpty())
         else -> stringResource(R.string.text_unsupported)
       }
+      TextIssueKind.NoImageText -> stringResource(R.string.image_no_text)
+      TextIssueKind.ImageFailed -> stringResource(R.string.image_translation_failed)
+      TextIssueKind.OcrUnavailable -> stringResource(R.string.ocr_models_missing)
       TextIssueKind.Failed -> stringResource(R.string.text_failed)
     }
     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -119,6 +122,7 @@ fun TextIssueContent(
           Text(stringResource(if (downloading) R.string.text_cancel_download else R.string.text_download))
         }
       }
+      TextIssueKind.NoImageText, TextIssueKind.ImageFailed, TextIssueKind.OcrUnavailable,
       TextIssueKind.Failed -> TextButton(onClick = onRetry) { Text(stringResource(R.string.text_retry)) }
       else -> Unit
     }

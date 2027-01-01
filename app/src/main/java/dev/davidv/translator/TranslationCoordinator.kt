@@ -19,10 +19,12 @@ package dev.davidv.translator
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import dev.davidv.translator.ui.components.ImageWordSelection
 import dev.davidv.translator.ui.components.WordLayer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import uniffi.bindings.PdfImages
 import uniffi.translator_core.OcrSourceSelection
@@ -149,10 +151,12 @@ class TranslationCoordinator(
     finalBitmap: Bitmap,
     onMissingDetectedLanguage: (Language) -> Unit = {},
     onOcrUnavailable: () -> Unit = {},
+    onNoText: () -> Unit = {},
     onDetectedRegions: (List<uniffi.translator_core.OrientedRect>, Int, Int) -> Unit = { _, _, _ -> },
   ): ProcessedImageResult? =
     withContext(Dispatchers.IO) {
-      val totalStart = System.currentTimeMillis()
+      val totalStart = SystemClock.elapsedRealtime()
+      var pendingImage: uniffi.bindings.OcrImage? = null
       try {
         val catalog = imageProcessor.loadCatalog()
         val minConfidence = settingsManager.settings.value.minConfidence
@@ -167,72 +171,45 @@ class TranslationCoordinator(
         // then run detect → ocr → renderInto as separate cheap calls; the multi-MB image never
         // crosses the FFI boundary. `renderInto` composes the final overlay straight into the
         // display bitmap's locked pixels.
-        val translateStart = System.currentTimeMillis()
+        val translateStart = SystemClock.elapsedRealtime()
         val srcAddr = NativeBitmap.lockPixels(finalBitmap)
         if (srcAddr == 0L) {
           Log.e("TranslationCoordinator", "lockPixels(source) failed")
           return@withContext null
         }
         val ocrImage =
-          uniffi.bindings.OcrImage.fromPixels(
-            srcAddr.toULong(),
-            finalBitmap.width.toUInt(),
-            finalBitmap.height.toUInt(),
-          )
-        NativeBitmap.unlockPixels(finalBitmap)
-
-        val detection =
           try {
-            catalog.ocrImageDetect(ocrImage, maxImageSize)
-          } catch (e: uniffi.bindings.CatalogException) {
-            Log.d("OCR", "detect failed: ${e.message}")
-            null
-          }
-        detection?.let { boxes ->
-          onDetectedRegions(boxes.map { it.orientedBox }, finalBitmap.width, finalBitmap.height)
-        }
-
-        val recognized =
-          try {
-            catalog.ocrImagePlan(
-              ocrImage,
-              maxImageSize,
-              sourceSelection,
-              to,
-              minConfidence,
-              source.readingOrder,
-              backgroundMode,
-              detection,
+            uniffi.bindings.OcrImage.fromPixels(
+              srcAddr.toULong(),
+              finalBitmap.width.toUInt(),
+              finalBitmap.height.toUInt(),
             )
-          } catch (e: kotlinx.coroutines.CancellationException) {
-            ocrImage.close()
-            throw e
-          } catch (e: uniffi.bindings.CatalogException.MissingAsset) {
-            Log.d("OCR", "ocr failed: ${e.message}")
-            val missingDetected =
-              if (source is OverlaySource.Auto) {
-                detectedLanguageCodeFromMissingAsset(e.message)?.let(catalog::languageByCode)
-              } else {
-                null
-              }
-            if (missingDetected != null) {
-              onMissingDetectedLanguage(missingDetected)
-            } else {
-              // Not a translation-pair gap: the OCR model chain itself is
-              // broken/missing (e.g. detector pack) — actionable via repair.
-              onOcrUnavailable()
-            }
-            ocrImage.close()
-            return@withContext null
-          } catch (e: uniffi.bindings.CatalogException) {
-            Log.d("OCR", "ocr failed: ${e.message}")
-            ocrImage.close()
-            return@withContext null
+          } finally {
+            NativeBitmap.unlockPixels(finalBitmap)
           }
-        Log.i(
-          "TranslationCoordinator",
-          "detect+ocr (lockpixels, no marshal): ${System.currentTimeMillis() - translateStart}ms",
+        pendingImage = ocrImage
+        ensureActive()
+        val detection = catalog.ocrImageDetect(ocrImage, maxImageSize)
+        ensureActive()
+        Log.i("OCR", "Detection: boxes=${detection.size} elapsedMs=${SystemClock.elapsedRealtime() - translateStart}")
+        if (detection.isEmpty()) {
+          onNoText()
+          return@withContext null
+        }
+        onDetectedRegions(detection.map { it.orientedBox }, finalBitmap.width, finalBitmap.height)
+
+        val recognized = catalog.ocrImagePlan(
+          ocrImage,
+          maxImageSize,
+          sourceSelection,
+          to,
+          minConfidence,
+          source.readingOrder,
+          backgroundMode,
+          detection,
         )
+        ensureActive()
+        Log.i("OCR", "Detection, recognition and translation: ${SystemClock.elapsedRealtime() - translateStart}ms")
         val plan = recognized.overlay
         val source =
           catalog.languageByCode(recognized.sourceCode.code)
@@ -246,7 +223,6 @@ class TranslationCoordinator(
         val dstAddr = NativeBitmap.lockPixels(output)
         if (dstAddr == 0L) {
           Log.e("TranslationCoordinator", "lockPixels(output) failed")
-          ocrImage.close()
           return@withContext null
         }
         var translatedWords: List<uniffi.translator_core.PositionedWord> = emptyList()
@@ -259,8 +235,9 @@ class TranslationCoordinator(
                 NativeBitmap.unlockPixels(output)
               }
           }
+        ensureActive()
         Log.i("TranslationCoordinator", "renderInto took ${renderMs}ms")
-        Log.i("TranslationCoordinator", "OCR+translate+.. total: ${System.currentTimeMillis() - totalStart}ms")
+        Log.i("TranslationCoordinator", "OCR+translate+.. total: ${SystemClock.elapsedRealtime() - totalStart}ms")
 
         ProcessedImageResult(
           source = source,
@@ -270,12 +247,25 @@ class TranslationCoordinator(
           metadata = plan,
           translatedWords = translatedWords,
           ocrImage = ocrImage,
-        )
+        ).also { pendingImage = null } // The returned overlay now owns the native image.
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
-      } catch (e: Exception) {
-        Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
+      } catch (e: uniffi.bindings.CatalogException.MissingAsset) {
+        val missing = if (source is OverlaySource.Auto) {
+          detectedLanguageCodeFromMissingAsset(e.message)?.let { imageProcessor.loadCatalog().languageByCode(it) }
+        } else null
+        if (missing != null) onMissingDetectedLanguage(missing) else onOcrUnavailable()
+        Log.w("OCR", "Missing image translation resource", e)
         null
+      } catch (e: uniffi.bindings.CatalogException.Other) {
+        if (e.reason.contains("No text found", ignoreCase = true)) onNoText()
+        Log.w("OCR", "Image processing failed after ${SystemClock.elapsedRealtime() - totalStart}ms", e)
+        null
+      } catch (e: Exception) {
+        Log.e("TranslationCoordinator", "Image translation failed", e)
+        null
+      } finally {
+        pendingImage?.close()
       }
     }
 
@@ -362,7 +352,7 @@ class TranslationCoordinator(
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e("TranslationCoordinator", "Exception ${e.stackTrace}")
+        Log.e("TranslationCoordinator", "Image retranslation failed", e)
         null
       }
     }

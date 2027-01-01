@@ -319,4 +319,9 @@
     <string name="http_server_notif_text">正在監聽 %1$s:%2$d</string>
     <string name="http_server_notif_error">無法在連接埠 %1$d 上啟動</string>
     <string name="http_server_notif_disable">停用</string>
+    <string name="image_crop_failed">裁切失敗，請調整選取範圍後重試。</string>
+    <string name="image_crop_saving">正在儲存裁切結果…</string>
+    <string name="image_processing">正在辨識並翻譯圖片…</string>
+    <string name="image_no_text">未辨識到文字，請檢查原文語言或重新拍攝更清晰的照片。</string>
+    <string name="image_translation_failed">圖片翻譯失敗，可用原圖重試。</string>
 </resources>

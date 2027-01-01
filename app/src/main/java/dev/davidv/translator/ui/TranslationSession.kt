@@ -31,6 +31,7 @@ import dev.davidv.translator.MainSelection
 import dev.davidv.translator.MainSelectionRules
 import dev.davidv.translator.OverlaySource
 import dev.davidv.translator.PreparedImageOverlay
+import dev.davidv.translator.R
 import dev.davidv.translator.ReadingOrder
 import dev.davidv.translator.Script
 import dev.davidv.translator.SettingsManager
@@ -44,6 +45,7 @@ import dev.davidv.translator.ui.components.DetectedRegions
 import dev.davidv.translator.ui.components.ImageWordSelection
 import dev.davidv.translator.usableDefaults
 import dev.davidv.translator.wordSelection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -100,7 +102,7 @@ internal fun refreshedDetection(
 ): LanguageDetection? =
   if (text.isBlank()) null else detected?.let { LanguageDetection(it, text.length) }
 
-enum class TextIssueKind { Detecting, Translating, Uncertain, NoTranslation, SameLanguage, MissingModel, MissingImageAssets, UnsupportedImage, Unsupported, Failed }
+enum class TextIssueKind { Detecting, Translating, Uncertain, NoTranslation, SameLanguage, MissingModel, MissingImageAssets, UnsupportedImage, NoImageText, ImageFailed, OcrUnavailable, Unsupported, Failed }
 
 data class TextIssue(
   val kind: TextIssueKind,
@@ -199,6 +201,10 @@ class TranslationSession(
   )
 
   private var ocrCache: OcrCacheEntry? = null
+    set(value) {
+      if (field?.ocrImage !== value?.ocrImage) field?.ocrImage?.close()
+      field = value
+    }
 
   private var translationJob: Job? = null
   // Preserve alternatives and transliteration if the user taps back without editing.
@@ -361,9 +367,16 @@ class TranslationSession(
       is TranslatorMessage.SetImageUri -> {
         history?.flush()
         _textIssue.value = null
-        _output.value = null
         replaceRun { version ->
-          val bitmap = translationCoordinator.correctBitmap(message.uri, message.deleteAfterLoad)
+          val bitmap = try {
+            translationCoordinator.correctBitmap(message.uri, message.deleteAfterLoad)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            Log.w("TranslationSession", "Cannot open cropped image", e)
+            if (version == requestVersion) uiEvents.send(UiEvent.ShowToast(appContext.getString(R.string.image_open_failed)))
+            return@replaceRun
+          }
           if (version != requestVersion) {
             bitmap.recycle()
             return@replaceRun
@@ -492,6 +505,7 @@ class TranslationSession(
   }
 
   fun release() {
+    ocrCache = null
     val image = _input.value as? MainInput.Image ?: return
     if (!image.display.isRecycled) image.display.recycle()
     if (!image.original.isRecycled) image.original.recycle()
@@ -933,7 +947,8 @@ class TranslationSession(
     run: ImageRun,
     version: Long,
   ) {
-    _input.value = image.copy(words = null)
+    _input.value = image.copy(display = image.original, words = null)
+    var failure = TextIssueKind.ImageFailed
     val readingOrder = if (fromLang.code == "ja") _ocrReadingOrder.value else null
     val cached =
       ocrCache?.takeIf { entry ->
@@ -951,15 +966,18 @@ class TranslationSession(
           source,
           toLang,
           image.original,
-          onMissingDetectedLanguage = { detected ->
-            if (version == requestVersion) detection.value = LanguageDetection(detected, 0)
-          },
+          onNoText = { failure = TextIssueKind.NoImageText },
+          onOcrUnavailable = { failure = TextIssueKind.OcrUnavailable },
           onDetectedRegions = { boxes, w, h ->
             run.regions.value = DetectedRegions(w, h, boxes)
           },
         )
       }
-    if (result == null || version != requestVersion) return
+    if (version != requestVersion) return
+    if (result == null) {
+      _textIssue.value = TextIssue(failure, fromLang, toLang)
+      return
+    }
     _input.value =
       image.copy(
         display = result.correctedBitmap,

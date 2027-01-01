@@ -45,7 +45,8 @@ class CatalogRepository private constructor(
   // Serializes change+publish so a slower concurrent refresh can't publish rows older than
   // the ones already out.
   private val lock = Any()
-  private val published = MutableStateFlow(LanguageCatalog.of(handle))
+  private val downloads = LanguageDownloads(context)
+  private val published = MutableStateFlow(LanguageCatalog.of(handle, downloads))
   val catalog: StateFlow<LanguageCatalog> = published.asStateFlow()
 
   companion object {
@@ -108,14 +109,50 @@ class CatalogRepository private constructor(
 
   fun beginInstall(plan: DownloadPlan): PackInstallation = handle.beginInstall(plan)
 
-  fun commitInstall(installation: PackInstallation) = publishAfter { handle.commitInstall(installation) }
+  internal fun commitInstall(installation: PackInstallation, download: LanguageDownload?) = publishAfter {
+    handle.commitInstall(installation)
+    if (download != null) downloads.add(download)
+  }
+
+  internal fun reuseInstalled(download: LanguageDownload) = publishAfter {
+    downloads.add(download)
+  }
+
+  fun deleteFeatures(language: Language, features: Set<Feature>) = publishAfter {
+    val current = published.value
+    for (feature in features) {
+      if (feature == Feature.TTS) {
+        removeVoices(current, language, null)
+        continue
+      }
+      if (!current.availability.sharedByAnotherLanguage(language, feature, handle::speechModelLanguages)) {
+        handle.applyDeletePlan(current.prepareDelete(language.code, feature))
+      }
+      if (feature != Feature.CORE) downloads.remove(LanguageDownload(language.code, feature))
+    }
+  }
+
+  fun deleteVoice(language: Language, packId: String) = publishAfter {
+    removeVoices(published.value, language, packId)
+  }
+
+  private fun removeVoices(current: LanguageCatalog, language: Language, packId: String?) {
+    val packs = current.installedTtsVoices(language.code).map { it.packId }.toSet()
+    val targets = if (packId == null) packs else setOf(packId)
+    val retained = current.languageRows.asSequence()
+      .filter { it.language != language && it.availability.ttsFiles }
+      .flatMap { current.installedTtsVoices(it.language.code).asSequence() }
+      .map { it.packId }.toSet()
+    for (id in targets - retained) handle.applyDeletePlan(current.prepareDeleteTtsPack(id))
+    if ((packs - targets).isEmpty()) downloads.remove(LanguageDownload(language.code, Feature.TTS))
+  }
 
   fun discardMigration(jobs: List<MigrationJobRecord>) = publishAfter { handle.discardMigration(jobs) }
 
   private inline fun publishAfter(change: () -> Unit) {
     synchronized(lock) {
       change()
-      published.value = LanguageCatalog.of(handle)
+      published.value = LanguageCatalog.of(handle, downloads)
     }
   }
 }

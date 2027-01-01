@@ -21,7 +21,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -50,8 +50,7 @@ private const val BASE_ALPHA = 0.14f
 /**
  * Progress indicator for the detect→recognize→translate pass: transparent-white pills over each
  * detected region. A wave sweeps top-to-bottom *once* (brightening the pills it passes), then the
- * pills settle into a gentle synchronized pulse — a determinate-looking pass into an
- * indeterminate "work still happening, unknown how long" state, instead of a confusing re-loop.
+ * pills pulse briefly before resting, so a slow translation does not continuously redraw the image.
  */
 @Composable
 fun ScanAnimationOverlay(
@@ -68,7 +67,8 @@ fun ScanAnimationOverlay(
     sweepDone = true
     breathe.animateTo(
       1f,
-      infiniteRepeatable(
+      repeatable(
+        iterations = 2,
         animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
         repeatMode = RepeatMode.Reverse,
       ),

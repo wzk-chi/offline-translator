@@ -8,21 +8,35 @@ unsafe extern "C" {
     fn vox_load(path: *const c_char, threads: i32) -> bool;
     fn vox_release();
     fn vox_generate(text: *const c_char, source: *const c_char, target: *const c_char, out: *mut u8,
-                    capacity: i32, cancelled: extern "C" fn(*mut c_void) -> bool, flag: *mut c_void) -> i32;
+                    capacity: i32, max_chars: i32, cancelled: extern "C" fn(*mut c_void) -> bool, flag: *mut c_void) -> i32;
 }
 
 static INFERENCE: Mutex<()> = Mutex::new(());
-thread_local! {
-    static CANCEL: std::cell::RefCell<std::sync::Arc<AtomicBool>> = std::cell::RefCell::default();
+#[derive(Clone)]
+struct Request {
+    cancel: std::sync::Arc<AtomicBool>,
+    image: bool,
 }
 
-pub fn with_cancel<T>(flag: std::sync::Arc<AtomicBool>, work: impl FnOnce() -> T) -> T {
-    struct Reset(std::sync::Arc<AtomicBool>);
+thread_local! {
+    static REQUEST: std::cell::RefCell<Option<Request>> = const { std::cell::RefCell::new(None) };
+}
+
+fn with_request<T>(request: Request, work: impl FnOnce() -> T) -> T {
+    struct Reset(Option<Request>);
     impl Drop for Reset {
-        fn drop(&mut self) { CANCEL.set(self.0.clone()); }
+        fn drop(&mut self) { REQUEST.set(self.0.take()); }
     }
-    let _reset = Reset(CANCEL.replace(flag));
+    let _reset = Reset(REQUEST.replace(Some(request)));
     work()
+}
+
+pub fn with_cancel<T>(cancel: std::sync::Arc<AtomicBool>, work: impl FnOnce() -> T) -> T {
+    with_request(Request { cancel, image: false }, work)
+}
+
+pub fn with_image_request<T>(cancel: std::sync::Arc<AtomicBool>, work: impl FnOnce() -> T) -> T {
+    with_request(Request { cancel, image: true }, work)
 }
 
 static NEVER: AtomicBool = AtomicBool::new(false);
@@ -64,14 +78,14 @@ pub fn activate(base: &str, enable: bool) -> bool {
     }
     let tmp = dir.join("active.tmp");
     let ok = load(&dir).is_ok()
-        && segment("你好", ("zho_Hans", "eng_Latn"), &NEVER, 0)
+        && segment("你好", ("zho_Hans", "eng_Latn"), &NEVER, false, 0)
             .is_ok_and(|s| s.chars().any(|c| c.is_ascii_alphabetic()))
         && std::fs::write(&tmp, "vox").and_then(|_| std::fs::rename(tmp, active)).is_ok();
     if !ok { unsafe { vox_release(); } }
     ok
 }
 
-fn segment(text: &str, route: (&str, &str), cancel: &AtomicBool, depth: usize) -> Result<String, String> {
+fn segment(text: &str, route: (&str, &str), cancel: &AtomicBool, image: bool, depth: usize) -> Result<String, String> {
     if cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
     if text.trim().is_empty() || !text.chars().any(char::is_alphabetic)
         || (!text.contains(char::is_whitespace) && (text.starts_with("https://") || text.starts_with("http://"))) {
@@ -82,9 +96,20 @@ fn segment(text: &str, route: (&str, &str), cancel: &AtomicBool, depth: usize) -
     let flag = std::ptr::from_ref(cancel).cast_mut().cast();
     let source = CString::new(route.0).unwrap();
     let target = CString::new(route.1).unwrap();
+    // Bound runaway generation on short OCR snippets, allowing for translation expansion.
+    let max_chars = if image {
+        match input.chars().count() {
+            n @ 1..=48 => (n as i32 * 8).max(64),
+            _ => 0,
+        }
+    } else { 0 };
     let value = CString::new(input).unwrap();
     let n = unsafe { vox_generate(value.as_ptr(), source.as_ptr(), target.as_ptr(),
-                                  bytes.as_mut_ptr(), bytes.len() as i32, cancelled, flag) };
+                                  bytes.as_mut_ptr(), bytes.len() as i32, max_chars, cancelled, flag) };
+    if cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
+    if n == -3 || (n == -2 && max_chars > 0) {
+        return Err("Excessive output for short image text".into());
+    }
     if n == -2 && depth < 20 {
         let middle = text.len() / 2;
         let boundaries = || text.char_indices().skip(1);
@@ -95,8 +120,8 @@ fn segment(text: &str, route: (&str, &str), cancel: &AtomicBool, depth: usize) -
             .or_else(|| boundaries().min_by_key(|(idx, _)| idx.abs_diff(middle)))
             .ok_or("Translation exceeds context")?.0;
         let (left, right) = text.split_at(split);
-        let mut result = segment(left, route, cancel, depth + 1)?;
-        result.push_str(&segment(right, route, cancel, depth + 1)?);
+        let mut result = segment(left, route, cancel, image, depth + 1)?;
+        result.push_str(&segment(right, route, cancel, image, depth + 1)?);
         return Ok(result);
     }
     if n < 0 { return Err("Translation failed or exceeded context".into()); }
@@ -116,15 +141,23 @@ impl BergamotEngine {
 
     pub fn run(&self, plan: &TranslationPlan, inputs: &[String],
                ctx: Option<&TranslateCtx>) -> Result<Option<Vec<String>>, String> {
+        // OCR supplies a local, never-set TranslateCtx flag. Respect the caller's
+        // request during aligned translation as well as plain translation.
+        let request = REQUEST.with(|slot| slot.borrow().clone());
+        let image = request.as_ref().is_some_and(|r| r.image);
+        let flag = request.as_ref().map(|r| r.cancel.as_ref())
+            .or_else(|| ctx.map(|c| c.cancel)).unwrap_or(&NEVER);
+        if flag.load(Ordering::Relaxed) { return Ok(None); }
+        let started = std::time::Instant::now();
         let _guard = INFERENCE.lock().unwrap();
+        if flag.load(Ordering::Relaxed) { return Ok(None); }
+        let waited = started.elapsed();
         let dir = Path::new(&plan.base).join("hy-mt3");
         if !std::fs::read_to_string(dir.join("active")).is_ok_and(|s| s == "vox") {
             return Err("VoxNexus is not installed".into());
         }
-        let local = CANCEL.with(|cell| cell.borrow().clone());
-        let flag = ctx.map_or(local.as_ref(), |c| c.cancel);
-        if flag.load(Ordering::Relaxed) { return Ok(None); }
         load(&dir)?;
+        let mut repeated = std::collections::HashMap::<&str, String>::new();
         let total: usize = inputs.iter().map(String::len).sum();
         let mut done = 0;
         let mut results = Vec::with_capacity(inputs.len());
@@ -132,13 +165,24 @@ impl BergamotEngine {
             let mut translated = String::new();
             for (i, line) in input.split('\n').enumerate() {
                 if i > 0 { translated.push('\n'); }
-                let value = segment(line, plan.vox, flag, 0);
                 if flag.load(Ordering::Relaxed) { return Ok(None); }
-                translated.push_str(&value?);
+                if let Some(value) = repeated.get(line) {
+                    translated.push_str(value);
+                    continue;
+                }
+                let value = segment(line, plan.vox, flag, image, 0);
+                if flag.load(Ordering::Relaxed) { return Ok(None); }
+                let value = value?;
+                translated.push_str(&value);
+                if image && inputs.len() > 1 { repeated.insert(line, value); }
             }
             results.push(translated);
             done += input.len();
             if let Some(ctx) = ctx { (ctx.on_progress)(done, total); }
+        }
+        if image {
+            log::info!("Image translation: blocks={} bytes={} wait_ms={} total_ms={}",
+                inputs.len(), total, waited.as_millis(), started.elapsed().as_millis());
         }
         Ok(Some(results))
     }
@@ -149,5 +193,25 @@ impl BergamotEngine {
             .map(|(source, translated_text)| TranslationWithAlignment {
                 source_text: source.clone(), translated_text, alignments: Vec::new(),
             }).collect()))
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn cancelled_image_bypasses_model_even_with_local_ocr_context() {
+        let plan = TranslationPlan { base: String::new(), vox: ("eng_Latn", "zho_Hans") };
+        let ocr = TranslateCtx { cancel: &NEVER, on_progress: &|_, _| {} };
+        let cancelled = Arc::new(AtomicBool::new(true));
+        with_image_request(cancelled, || {
+            let engine = BergamotEngine::new();
+            let lines = vec!["Hello".to_owned()];
+            assert!(matches!(engine.aligned(&plan, &lines, Some(&ocr)), Ok(None)));
+            assert!(matches!(engine.run(&plan, &lines, None), Ok(None)));
+        });
+        assert!(REQUEST.with(|slot| slot.borrow().is_none()));
     }
 }

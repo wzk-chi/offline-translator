@@ -195,7 +195,10 @@ fun rememberImageSourceActions(
           activeSourceUri.value = null
           outputUri?.let { deleteTemporaryImageUri(context, it) }
           pendingOutputUri.value = null
-          Log.d("ImageCrop", "Crop cancelled or failed: ${ucropError?.message}")
+          if (ucropError != null || result.resultCode != android.app.Activity.RESULT_CANCELED) {
+            Log.w("ImageCrop", "Crop failed", ucropError)
+            Toast.makeText(context, R.string.image_crop_failed, Toast.LENGTH_SHORT).show()
+          }
         }
       }
     }

@@ -377,7 +377,8 @@ impl OcrImage {
         request: Arc<HyRequest>,
     ) -> Result<translator::RecognizedImageOverlay, CatalogError> {
         let still = self.ensure_still(&catalog, max_image_size)?;
-        let mut recognized = translator::bergamot::with_cancel(request.cancelled.clone(), || {
+        request.ensure_active()?;
+        let mut recognized = translator::bergamot::with_image_request(request.cancelled.clone(), || {
             catalog
                 .session
                 .translate_from_still(
@@ -394,6 +395,7 @@ impl OcrImage {
                 )
                 .map_err(CatalogError::from)
         })?;
+        request.ensure_active()?;
         // Stash the erased background (move, no clone) and hand back metadata only.
         *self.erased.lock().expect("ocr image erased lock") =
             Some(std::mem::take(&mut recognized.overlay.rgba_bytes));
@@ -449,7 +451,17 @@ impl OcrImage {
         request: Arc<HyRequest>,
     ) -> Result<RetranslateResult, CatalogError> {
         use translator::image_render::{RenderOptions, render_overlay};
-        let erased = self
+        request.ensure_active()?;
+        let mut retranslated = translator::bergamot::with_image_request(request.cancelled.clone(), || {
+            catalog
+                .session
+                .retranslate_prepared_overlay(plan, &source_code, &target_code)
+                .map_err(CatalogError::from)
+        })?;
+        // The translator only uses block metadata. Delay the full background
+        // copy until we know the request still needs to render.
+        request.ensure_active()?;
+        retranslated.rgba_bytes = self
             .erased
             .lock()
             .expect("ocr image erased lock")
@@ -457,14 +469,6 @@ impl OcrImage {
             .ok_or_else(|| CatalogError::Other {
                 reason: "retranslate_into called before ocr".to_string(),
             })?;
-        let mut prepared = plan;
-        prepared.rgba_bytes = erased;
-        let mut retranslated = translator::bergamot::with_cancel(request.cancelled.clone(), || {
-            catalog
-                .session
-                .retranslate_prepared_overlay(prepared, &source_code, &target_code)
-                .map_err(CatalogError::from)
-        })?;
         let opts = RenderOptions {
             language: target_code,
             min_font_size_px,
@@ -977,7 +981,7 @@ impl CatalogHandle {
         target_code: String,
         request: Arc<HyRequest>,
     ) -> Result<translator::PreparedImageOverlay, CatalogError> {
-        translator::bergamot::with_cancel(request.cancelled.clone(), || {
+        translator::bergamot::with_image_request(request.cancelled.clone(), || {
             self.session
                 .retranslate_prepared_overlay(prepared, &source_code, &target_code)
                 .map_err(CatalogError::from)
@@ -1516,6 +1520,15 @@ impl CatalogHandle {
 #[derive(uniffi::Object, Default)]
 pub struct HyRequest {
     cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl HyRequest {
+    fn ensure_active(&self) -> Result<(), CatalogError> {
+        if self.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(CatalogError::Cancelled);
+        }
+        Ok(())
+    }
 }
 
 #[uniffi::export]

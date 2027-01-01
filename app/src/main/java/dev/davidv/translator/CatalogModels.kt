@@ -131,7 +131,7 @@ class LanguageCatalog private constructor(
   private val directions = ConcurrentHashMap<Pair<String, String>, Boolean>()
 
   companion object {
-    fun of(handle: CatalogHandle): LanguageCatalog {
+    internal fun of(handle: CatalogHandle, downloads: LanguageDownloads): LanguageCatalog {
       val rows = handle.languageRows()
       val languageRows =
         rows.map { row ->
@@ -162,7 +162,7 @@ class LanguageCatalog private constructor(
         formatVersion = handle.formatVersion(),
         generatedAt = handle.generatedAt(),
         dictionaryVersion = handle.dictionaryVersion(),
-        languageRows = languageRows,
+        languageRows = downloads.selectedRows(languageRows, handle),
       )
     }
   }

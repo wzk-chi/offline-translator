@@ -61,8 +61,9 @@ class PackInstaller(
     catalogRepository.discardAbandonedInstalls()
   }
 
-  suspend fun installPlan(
+  internal suspend fun installPlan(
     plan: DownloadPlan,
+    download: LanguageDownload?,
     onProgress: (Long) -> Unit,
   ) {
     val installation = withContext(Dispatchers.IO) { catalogRepository.beginInstall(plan) }
@@ -87,7 +88,7 @@ class PackInstaller(
             }
           }.awaitAll()
       }
-      withContext(Dispatchers.IO) { catalogRepository.commitInstall(installation) }
+      withContext(Dispatchers.IO) { catalogRepository.commitInstall(installation, download) }
     } finally {
       synchronized(fileOwners) { fileOwners.values.removeAll { it === done } }
       done.complete()

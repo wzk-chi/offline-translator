@@ -486,7 +486,7 @@ fun MainScreen(
                     isProcessing = isImageProcessing,
                     detectedRegions = detectedRegions,
                     wordSelection = imageWordSelection,
-                    maxHeight = parentHeight * 0.85f,
+                    maxHeight = parentHeight * (if (textIssue != null) 0.65f else 0.85f),
                     onDictionaryLookup = { word, language ->
                       onMessage(TranslatorMessage.DictionaryLookup(word, language))
                     },
@@ -506,7 +506,7 @@ fun MainScreen(
                         onMessage = onMessage,
                       )
                     }
-                    if (originalImage != null) {
+                    if (originalImage != null && originalImage !== displayImage) {
                       ActionPillButton(
                         iconRes = R.drawable.flip,
                         contentDescription =
@@ -528,7 +528,13 @@ fun MainScreen(
                     )
                   }
                 }
-                if (textIssue != null) {
+                if (isImageProcessing) {
+                  Text(
+                    text = stringResource(R.string.image_processing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp),
+                  )
+                } else if (textIssue != null) {
                   TextIssueContent(
                     textIssue, pickerLanguages, downloads, directionalMessage,
                     onDownload, onCancelDownload, onRetryText,

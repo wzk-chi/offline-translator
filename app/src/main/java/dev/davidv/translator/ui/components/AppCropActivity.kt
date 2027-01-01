@@ -51,6 +51,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 class AppCropActivity : UCropActivity() {
+  private var saving = false
   private var inAutoZoom = false
   private var ucropView: UCropView? = null
   private var lastCropRect: RectF? = null
@@ -163,6 +164,7 @@ class AppCropActivity : UCropActivity() {
         setBackgroundResource(outValue.resourceId)
         contentDescription = getString(dev.davidv.translator.R.string.a11y_detect_document_corners)
         setOnClickListener {
+          if (saving) return@setOnClickListener
           setResult(RESULT_SWITCH_TO_DOC_ALIGN, Intent())
           finish()
         }
@@ -370,7 +372,12 @@ class AppCropActivity : UCropActivity() {
     }
 
     bottomBar.addView(makeButton(getString(dev.davidv.translator.R.string.common_cancel)) { finish() })
-    bottomBar.addView(makeButton(getString(dev.davidv.translator.R.string.image_crop_action)) { cropAndSaveImage() })
+    bottomBar.addView(makeButton(getString(dev.davidv.translator.R.string.image_crop_action)) {
+      if (!saving && ucropView?.cropImageView?.drawable != null) {
+        saving = true
+        cropAndSaveImage()
+      }
+    })
 
     photobox.addView(bottomBar)
 

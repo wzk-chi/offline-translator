@@ -358,4 +358,9 @@
     <string name="dictation_listening">正在听写，松开结束</string>
     <string name="feature_asr">语音输入</string>
     <string name="a11y_voice_input_stop">松开结束</string>
+    <string name="image_crop_failed">裁剪失败，请调整选区后重试。</string>
+    <string name="image_crop_saving">正在保存裁剪结果…</string>
+    <string name="image_processing">正在识别并翻译图片…</string>
+    <string name="image_no_text">未识别到文字，请检查原文语言或重新拍摄更清晰的照片。</string>
+    <string name="image_translation_failed">图片翻译失败，可用原图重试。</string>
 </resources>

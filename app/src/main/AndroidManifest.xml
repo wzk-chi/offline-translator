@@ -158,10 +158,12 @@
 
       <activity
         android:name=".ui.components.AppCropActivity"
+        android:screenOrientation="behind"
         android:theme="@style/Theme.Translator.CropImage" />
 
       <activity
         android:name=".ui.components.DocAlignActivity"
+        android:screenOrientation="behind"
         android:theme="@style/Theme.Translator.CropImage" />
 
         <activity

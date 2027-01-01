@@ -114,31 +114,15 @@ class LanguageStateManager(
     scope.launch(Dispatchers.IO) { catalogRepository.refresh() }
   }
 
-  fun deleteDict(language: Language) {
-    catalogRepository.applyDeletePlan(catalog.value.prepareDelete(language.code, Feature.DICTIONARY))
-    Log.i("LanguageStateManager", "Removed dictionary for language: ${language.displayName}")
-  }
-
-  fun deleteLanguage(language: Language) {
-    catalogRepository.applyDeletePlan(catalog.value.prepareDelete(language.code, Feature.CORE))
-    Log.i("LanguageStateManager", "Removed language: ${language.displayName}")
-  }
-
-  fun deleteTts(language: Language) {
-    catalogRepository.applyDeletePlan(catalog.value.prepareDelete(language.code, Feature.TTS))
-    Log.i("LanguageStateManager", "Removed TTS for language: ${language.displayName}")
-  }
-
-  fun deleteAsr(language: Language) {
-    catalogRepository.applyDeletePlan(catalog.value.prepareDelete(language.code, Feature.ASR))
-    Log.i("LanguageStateManager", "Removed speech recognition for language: ${language.displayName}")
+  fun deleteFeatures(language: Language, features: Set<Feature>) {
+    catalogRepository.deleteFeatures(language, features)
   }
 
   fun deleteTtsPack(
     language: Language,
     packId: String,
   ) {
-    catalogRepository.applyDeletePlan(catalog.value.prepareDeleteTtsPack(packId))
+    catalogRepository.deleteVoice(language, packId)
     Log.i("LanguageStateManager", "Removed TTS pack $packId for language: ${language.displayName}")
   }
 

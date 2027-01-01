@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -147,13 +146,6 @@ internal sealed class FavoriteEvent {
   ) : FavoriteEvent()
 }
 
-private data class PendingSharedDelete(
-  val language: Language,
-  val dictionarySharedWith: List<Language>,
-  val asrSharedWith: List<Language>,
-  val features: Set<Feature>,
-)
-
 private data class PendingTtsVoicePicker(
   val language: Language,
 )
@@ -189,7 +181,9 @@ private fun VoicePickerDialog(
   onDismiss: () -> Unit,
 ) {
   val regions = remember(catalog, language.code) { catalog.ttsVoicePickerRegions(language.code) }
-  val installedRegions = remember(catalog, language.code) { catalog.installedTtsVoicePickerRegions(language.code) }
+  val installedRegions = remember(catalog, language.code) {
+    if (catalog.availabilityFor(language)?.ttsFiles == true) catalog.installedTtsVoicePickerRegions(language.code) else emptyList()
+  }
   val installedPackIds =
     remember(installedRegions) {
       installedRegions.flatMap { region -> region.voices.map { it.packId } }.toSet()
@@ -746,7 +740,6 @@ fun LanguageAssetManagerScreen(
   }
   var expandedLanguages by rememberSaveable { mutableStateOf(emptyList<String>()) }
   var filterQuery by rememberSaveable { mutableStateOf("") }
-  var pendingSharedDelete by remember { mutableStateOf<PendingSharedDelete?>(null) }
   var pendingTtsVoicePicker by remember { mutableStateOf<PendingTtsVoicePicker?>(null) }
 
   // Re-check the filesystem on entry: install state can drift without a
@@ -776,43 +769,6 @@ fun LanguageAssetManagerScreen(
   }
   val ppocrModelUpgrade = upgrades.ocr
   val ttsUpgrade = upgrades.tts
-
-  // Shared listening models are independent of the global translation model.
-  fun asrSharedWith(language: Language): List<Language> =
-    catalog.speechModelLanguages(language.code).filter {
-      it.code != language.code && catalog.availabilityFor(it)?.asrFiles == true
-    }
-
-  fun deleteFeatures(
-    language: Language,
-    features: Set<Feature>,
-  ) = features.forEach { feature ->
-    when (feature) {
-      Feature.CORE -> languageStateManager.deleteLanguage(language)
-      Feature.TTS -> languageStateManager.deleteTts(language)
-      Feature.ASR -> languageStateManager.deleteAsr(language)
-      Feature.DICTIONARY -> languageStateManager.deleteDict(language)
-    }
-  }
-
-  fun requestDelete(
-    language: Language,
-    features: Set<Feature>,
-  ) {
-    val dictionarySharedWith =
-      if (Feature.DICTIONARY in features) {
-        allRows.filter { it.dictionaryInstalled && it.language.dictionaryCode == language.dictionaryCode && it.language.code != language.code }
-          .map { it.language }.sortedBy { it.displayName }
-      } else {
-        emptyList()
-      }
-    val asrSharedWith = if (Feature.ASR in features) asrSharedWith(language) else emptyList()
-    if (dictionarySharedWith.isEmpty() && asrSharedWith.isEmpty()) {
-      deleteFeatures(language, features)
-    } else {
-      pendingSharedDelete = PendingSharedDelete(language, dictionarySharedWith, asrSharedWith, features)
-    }
-  }
 
   PullToRefreshBox(
     isRefreshing = DownloadId.Catalog in activeTasks,
@@ -921,7 +877,7 @@ fun LanguageAssetManagerScreen(
             onDownloadDictionary = {
               downloadManager.enqueue(DownloadRequest.Dictionary(row.language))
             },
-            onDeleteDictionary = { requestDelete(row.language, setOf(Feature.DICTIONARY)) },
+            onDeleteDictionary = { languageStateManager.deleteFeatures(row.language, setOf(Feature.DICTIONARY)) },
             onCancelDictionary = {
               downloadManager.cancel(DownloadId.Dictionary(row.language))
             },
@@ -934,7 +890,7 @@ fun LanguageAssetManagerScreen(
             onDownloadAsr = {
               downloadManager.enqueue(DownloadRequest.Asr(row.language))
             },
-            onDeleteAsr = { requestDelete(row.language, setOf(Feature.ASR)) },
+            onDeleteAsr = { languageStateManager.deleteFeatures(row.language, setOf(Feature.ASR)) },
             onCancelAsr = {
               downloadManager.cancel(DownloadId.Asr(row.language))
             },
@@ -942,7 +898,7 @@ fun LanguageAssetManagerScreen(
               catalog.languageExtras(row.language, setOf(Feature.CORE, Feature.ASR, Feature.TTS, Feature.DICTIONARY))
                 .forEach(downloadManager::enqueue)
             },
-            onDeleteAll = { requestDelete(row.language, row.installedFeatures) },
+            onDeleteAll = { languageStateManager.deleteFeatures(row.language, row.installedFeatures) },
             onCancelAll = {
               downloadManager.cancel(DownloadId.Core(row.language))
               downloadManager.cancel(DownloadId.Dictionary(row.language))
@@ -954,62 +910,6 @@ fun LanguageAssetManagerScreen(
       }
     }
   }
-  pendingSharedDelete?.let { pending ->
-    val dictionaryShared = pending.dictionarySharedWith.isNotEmpty()
-    val asrShared = pending.asrSharedWith.isNotEmpty()
-    AlertDialog(
-      onDismissRequest = { pendingSharedDelete = null },
-      title = {
-        Text(
-          stringResource(
-            when {
-              dictionaryShared && asrShared -> R.string.langmgr_delete_shared_files_title
-              asrShared -> R.string.langmgr_delete_shared_asr_title
-              else -> R.string.langmgr_delete_shared_title
-            },
-          ),
-        )
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          if (dictionaryShared) {
-            Text(
-              stringResource(
-                R.string.langmgr_delete_shared_body,
-                pending.dictionarySharedWith.joinToString(", ") { it.displayName },
-              ),
-            )
-          }
-          if (asrShared) {
-            Text(
-              stringResource(
-                R.string.langmgr_delete_shared_asr_body,
-                pending.asrSharedWith.joinToString(", ") { it.displayName },
-              ),
-            )
-          }
-        }
-      },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            deleteFeatures(pending.language, pending.features)
-            pendingSharedDelete = null
-          },
-        ) {
-          Text(stringResource(R.string.common_ok))
-        }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = { pendingSharedDelete = null },
-        ) {
-          Text(stringResource(R.string.common_cancel))
-        }
-      },
-    )
-  }
-
   pendingTtsVoicePicker?.let { pendingPicker ->
     val voiceDownloads by remember(downloadState, pendingPicker.language) {
       derivedStateOf { languageTtsDownloads(downloadState.value, pendingPicker.language) }

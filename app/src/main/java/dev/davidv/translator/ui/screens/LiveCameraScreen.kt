@@ -25,7 +25,9 @@ import android.net.Uri
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
+import android.view.Surface
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -93,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.davidv.translator.Language
 import dev.davidv.translator.LanguageAvailabilityState
@@ -106,6 +109,17 @@ import android.util.Size as AndroidSize
 
 private const val TAG = "LiveCameraScreen"
 private val TARGET_RESOLUTION = AndroidSize(1080, 1920)
+
+// Sensor angles are clockwise from the natural orientation. Surface rotations run
+// the other way. A flat phone or a diagonal grip keeps the last stable quadrant.
+internal fun captureRotation(degrees: Int, previous: Int): Int =
+  when (degrees) {
+    in 0..35, in 325..359 -> Surface.ROTATION_0
+    in 55..125 -> Surface.ROTATION_270
+    in 145..215 -> Surface.ROTATION_180
+    in 235..305 -> Surface.ROTATION_90
+    else -> previous
+  }
 
 @Composable
 fun LiveCameraScreen(
@@ -321,6 +335,19 @@ private fun CameraSurface(
   }
 
   val hostView = LocalView.current
+  // Keep the preview aligned to the window, even when the phone is held sideways.
+  val shutterRotation = remember { mutableStateOf<Int?>(null) }
+  LifecycleResumeEffect(context) {
+    shutterRotation.value = null
+    val sensor = object : OrientationEventListener(context) {
+      override fun onOrientationChanged(orientation: Int) {
+        val previous = shutterRotation.value ?: hostView.display?.rotation ?: Surface.ROTATION_0
+        shutterRotation.value = captureRotation(orientation, previous)
+      }
+    }
+    if (sensor.canDetectOrientation()) sensor.enable()
+    onPauseOrDispose { sensor.disable() }
+  }
   DisposableEffect(lifecycleOwner, previewView, hostView) {
     val displays = context.getSystemService(DisplayManager::class.java)
     closed = false
@@ -329,7 +356,6 @@ private fun CameraSurface(
 
     fun updateRotation() {
       val rotation = hostView.display?.rotation ?: return
-      imageCapture.targetRotation = rotation
       preview.targetRotation = rotation
     }
 
@@ -438,6 +464,7 @@ private fun CameraSurface(
             return@BottomControls
           }
         val outputOptions = ImageCapture.OutputFileOptions.Builder(outputFile).build()
+        imageCapture.targetRotation = shutterRotation.value ?: hostView.display?.rotation ?: Surface.ROTATION_0
         imageCapture.takePicture(
           outputOptions,
           mainExecutor,

@@ -406,4 +406,9 @@
     <string name="voice_replace_unsaved">Voice input will replace your unsaved text.</string>
     <string name="dictation_empty">No speech recognized. Hold the microphone to try again.</string>
     <string name="dictation_unsupported">Offline voice input is unavailable for %1$s.</string>
+    <string name="image_crop_failed">Could not crop the image. Try adjusting the selection.</string>
+    <string name="image_crop_saving">Saving crop…</string>
+    <string name="image_processing">Recognizing and translating text…</string>
+    <string name="image_no_text">No text recognized. Check the source language or try a clearer photo.</string>
+    <string name="image_translation_failed">Image translation failed. Try again with the same image.</string>
 </resources>

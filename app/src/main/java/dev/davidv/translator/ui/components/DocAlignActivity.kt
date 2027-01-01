@@ -25,6 +25,7 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -120,20 +121,26 @@ class DocAlignActivity : ComponentActivity() {
           return
         }
 
+    var saving by mutableStateOf(false)
     setContent {
       DocAlignScreen(
+        saving = saving,
         inputUri = inputUri,
         onCancel = { finishWithCancel() },
         onSwitchToRect = { finishWithSwitch() },
         onConfirm = { bitmap, quad ->
-          lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { warpAndWrite(bitmap, quad, outputUri) }
-            if (ok) {
-              setResult(Activity.RESULT_OK, Intent().setData(outputUri))
-            } else {
-              setResult(Activity.RESULT_CANCELED)
+          if (!saving) {
+            saving = true
+            lifecycleScope.launch {
+              val ok = withContext(Dispatchers.IO) { warpAndWrite(bitmap, quad, outputUri) }
+              if (ok) {
+                setResult(Activity.RESULT_OK, Intent().setData(outputUri))
+                finish()
+              } else {
+                saving = false
+                Toast.makeText(this@DocAlignActivity, R.string.image_crop_failed, Toast.LENGTH_SHORT).show()
+              }
             }
-            finish()
           }
         },
       )
@@ -150,14 +157,13 @@ class DocAlignActivity : ComponentActivity() {
       val warped = catalog.warpDocumentRgba(bitmap, quad, postprocess = false)
       val out = Bitmap.createBitmap(warped.width.toInt(), warped.height.toInt(), Bitmap.Config.ARGB_8888)
       out.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(warped.rgba))
-      contentResolver.openOutputStream(outputUri)?.use { stream ->
-        out.compress(Bitmap.CompressFormat.JPEG, 92, stream)
-      } ?: run {
-        Log.e(TAG, "openOutputStream returned null for $outputUri")
-        return false
+      try {
+        contentResolver.openOutputStream(outputUri)?.use { stream ->
+          out.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+        } ?: false
+      } finally {
+        out.recycle()
       }
-      out.recycle()
-      true
     } catch (e: Exception) {
       Log.e(TAG, "warp/write failed", e)
       false
@@ -189,6 +195,7 @@ private val cornersSaver = Saver<List<Offset>, FloatArray>(
 
 @Composable
 private fun DocAlignScreen(
+  saving: Boolean,
   inputUri: Uri,
   onCancel: () -> Unit,
   onSwitchToRect: () -> Unit,
@@ -319,7 +326,7 @@ private fun DocAlignScreen(
         )
         BarTextButton(
           label = stringResource(R.string.common_ok),
-          enabled = !detecting && corners.size == 4 && bitmap != null,
+          enabled = !saving && !detecting && !redetecting && corners.size == 4 && bitmap != null,
           onClick = {
             val bmp = bitmap
             val quad = offsetsToQuad(corners)
@@ -366,14 +373,14 @@ private fun DocAlignScreen(
       modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton(enabled = !detecting && !redetecting, onClick = { rotate90Clockwise() }) {
+      IconButton(enabled = !saving && !detecting && !redetecting, onClick = { rotate90Clockwise() }) {
         Icon(
           painter = painterResource(id = R.drawable.rotate_right),
           contentDescription = stringResource(R.string.a11y_rotate_90),
           tint = Color.White,
         )
       }
-      IconButton(onClick = onSwitchToRect) {
+      IconButton(enabled = !saving, onClick = onSwitchToRect) {
         Icon(
           painter = painterResource(id = R.drawable.activity_zone),
           contentDescription = stringResource(R.string.a11y_switch_rectangular_crop),
@@ -382,7 +389,7 @@ private fun DocAlignScreen(
       }
     }
 
-    if (detecting || redetecting) {
+    if (detecting || redetecting || saving) {
       Box(
         modifier =
           Modifier
@@ -392,7 +399,13 @@ private fun DocAlignScreen(
             .padding(horizontal = 12.dp, vertical = 6.dp),
       ) {
         Text(
-          text = if (detecting) stringResource(R.string.docalign_detecting) else stringResource(R.string.docalign_redetecting),
+          text = stringResource(
+            when {
+              saving -> R.string.image_crop_saving
+              detecting -> R.string.docalign_detecting
+              else -> R.string.docalign_redetecting
+            },
+          ),
           style = MaterialTheme.typography.labelMedium,
         )
       }

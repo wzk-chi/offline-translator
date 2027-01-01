@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -202,9 +203,14 @@ class DownloadManager(
     run: Job,
   ) {
     val plan = planFor(request, catalogRepository.catalog.value) ?: error("Catalog has nothing to download for $request")
-    if (plan.tasks.isEmpty() && request is DownloadRequest.Core) return
+    val download = request.languageDownload()
+    if (plan.tasks.isEmpty() && (download != null || request is DownloadRequest.Core)) {
+      run.ensureActive()
+      if (download != null) catalogRepository.reuseInstalled(download)
+      return
+    }
     publish(request.id, run, DownloadStatus.Running(0, plan.totalSize.toLong()))
-    installer.installPlan(plan) { bytes -> addProgress(request.id, run, bytes) }
+    installer.installPlan(plan, download) { bytes -> addProgress(request.id, run, bytes) }
     when (request) {
       is DownloadRequest.Support ->
         when (request.kind) {
