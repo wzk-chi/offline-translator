@@ -34,7 +34,6 @@ extern "C" bool hy_load(const char *path, int length, int threads) try {
     hy_release();
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
-    mp.use_mmap = true;
     model.reset(llama_model_load_from_file(path, mp));
     if (!model) return false;
     auto cp = llama_context_default_params();
