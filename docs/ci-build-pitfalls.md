@@ -7,7 +7,7 @@
 ### push 到任意分支都会触发 GitHub 校验 workflow
 - **现象**：提交里只要改了 `.github/workflows/build.yml`，即使 workflow 只声明了 `workflow_dispatch`（手动触发），GitHub 也会在 push 事件里生成一条名为 `.github/workflows/build.yml` 的 `failure` 记录。
 - **原因**：这是 GitHub 的语法校验机制，并不是 workflow 被配置成了 push 触发，无需惊慌，确认手动触发（`workflow_dispatch`）能正常 dispatch 即可。
-- **本项目约定**：workflow 只保留 `workflow_dispatch`（`build_type`: `debug` / `release`，`abi`: `arm64-v8a` / `armeabi-v7a` / `all`），推送代码本身不会触发任何构建。
+- **本项目约定**：workflow 只保留 `workflow_dispatch`（`build_type`: `debug` / `release`，`abi`: `arm64-v8a`，`bundled_vox` 默认 false），推送代码本身不会触发任何构建。
 
 ### 已装好的 pre-commit 钩子与本地的构建约束
 - **规则**：本机严禁执行 `./gradlew` 等本地编译/安装构建，构建一律走 GitHub Actions，且必须由用户明确要求才触发。

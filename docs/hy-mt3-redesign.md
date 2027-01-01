@@ -1,3 +1,5 @@
+> 历史设计记录。当前版本仅使用 VoxNexus，安装与发布流程见 [离线安装说明](../OFFLINE_SETUP.md) 和 [当前引擎说明](vox-nexus.md)。
+
 # Hy-MT3 单模型离线翻译设计
 
 **实施中 · 基于 Android 项目 66cf0ab**　[打开交互原型](hy-mt3-prototype.html) · [102 项语言与资源对照表](hy-mt3-languages.csv) · [原有首页交互](translation-home-design.md)
