@@ -26,8 +26,8 @@
     <string name="vox_resource_update">Language resources can be updated.</string>
     <string name="vox_name">VoxNexus</string>
     <string name="vox_description">33 languages and scripts including Chinese, English and Indonesian</string>
-    <string name="vox_instructions">Sign in on the model page, accept the terms and download VoxNexus-MT-0.6B-Q4_0.gguf. Return here to import it once.</string>
-    <string name="vox_official">Open official download page</string>
+    <string name="vox_instructions">Download the model from our GitHub release, then return here to import it.</string>
+    <string name="vox_download_model">Download from GitHub</string>
     <string name="vox_import">Import model</string>
     <string name="vox_wrong_file">Select the official VoxNexus-MT-0.6B-Q4_0.gguf file.</string>
     <string name="vox_installing">Installing translation model…</string>

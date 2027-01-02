@@ -26,8 +26,8 @@
     <string name="vox_resource_update">语言资源有更新。</string>
     <string name="vox_name">VoxNexus</string>
     <string name="vox_description">支持中文、英语、印尼语等 33 种语言及文字变体</string>
-    <string name="vox_instructions">在官方页面登录并同意条款，下载 VoxNexus-MT-0.6B-Q4_0.gguf，回到这里导入一次即可。</string>
-    <string name="vox_official">前往官方下载页</string>
+    <string name="vox_instructions">从我们的 GitHub Release 下载模型，返回这里导入即可。</string>
+    <string name="vox_download_model">从 GitHub 下载</string>
     <string name="vox_import">导入模型</string>
     <string name="vox_wrong_file">文件不匹配，请选择官方 VoxNexus-MT-0.6B-Q4_0.gguf</string>
     <string name="vox_installing">正在安装翻译模型…</string>

@@ -39,8 +39,8 @@ private fun ModelInfo(needsImport: Boolean) {
     Text(stringResource(R.string.vox_description), style = MaterialTheme.typography.bodyMedium)
     if (needsImport) {
       Text(stringResource(R.string.vox_instructions), style = MaterialTheme.typography.bodySmall)
-      TextButton(onClick = { uriHandler.openUri(VoxModel.page) }) {
-        Text(stringResource(R.string.vox_official))
+      TextButton(onClick = { uriHandler.openUri(VoxModel.downloadUrl) }) {
+        Text(stringResource(R.string.vox_download_model))
       }
     }
   }

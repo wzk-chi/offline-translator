@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,9 +50,7 @@ import dev.davidv.translator.R
 import kotlin.math.roundToInt
 
 /**
- * The main-screen image surface: the image scaled to fill the available width (scaling small
- * images up), capped at `maxHeight`, and sized to the image so the content below sits right under
- * it. Pinch zooms (clamped) and, when zoomed, a one-finger drag pans; the word-selection overlay
+ * The main-screen image surface centers the fitted image in the available `maxHeight`. Pinch zooms (clamped) and, when zoomed, a one-finger drag pans; the word-selection overlay
  * is drawn directly on it and a tap selects. While OCR runs it shows the scan animation.
  * `showOriginal` (driven by the top-bar flip) swaps to the original image and its source words.
  */
@@ -72,7 +71,7 @@ fun ImageDisplaySection(
   val aspect = displayImage.width.toFloat() / displayImage.height.toFloat()
   val density = LocalDensity.current
 
-  BoxWithConstraints(modifier.fillMaxWidth()) {
+  BoxWithConstraints(modifier.fillMaxWidth().height(maxHeight)) {
     val heightForWidth = maxWidth / aspect
     val dispW = if (heightForWidth <= maxHeight) maxWidth else maxHeight * aspect
     val dispH = if (heightForWidth <= maxHeight) heightForWidth else maxHeight
@@ -99,7 +98,7 @@ fun ImageDisplaySection(
     Box(
       modifier =
         Modifier
-          .align(Alignment.TopCenter)
+          .align(Alignment.Center)
           .size(dispW, dispH)
           .clip(RectangleShape)
           .absoluteOffset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }

@@ -13,7 +13,8 @@ import java.security.MessageDigest
 
 internal object VoxModel {
   const val bytes = 362850848L
-  const val page = "https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF"
+  const val downloadUrl =
+    "https://github.com/wzk-chi/offline-translator/releases/download/vox-model-q4-0/VoxNexus-MT-0.6B-Q4_0.gguf"
   const val sha256 = "8e5bb02399d158d5d4ddf0f9a705115b60d8c2af4f301de43d2bcea7e2b9cd97"
   val languages by lazy { uniffi.bindings.voxLanguageCodes().toSet() }
   val supported: Boolean = Build.VERSION.SDK_INT >= 28 && Process.is64Bit() &&
