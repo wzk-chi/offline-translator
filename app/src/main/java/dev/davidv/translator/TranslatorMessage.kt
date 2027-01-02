@@ -82,23 +82,12 @@ sealed class TranslatorMessage {
 
   data object SwapLanguages : TranslatorMessage(), PairMessage
 
-
   data object ClearInput : TranslatorMessage()
 
   data class DictionaryLookup(
     val str: String,
     val language: Language,
   ) : TranslatorMessage()
-
-  /**
-   * Re-translate the current output forcing [forcedPrefix] as the start of the
-   * translation — used when the user picks a word alternative. The source and
-   * languages come from current state.
-   */
-  data class Steer(
-    val forcedPrefix: String,
-  ) : TranslatorMessage(),
-    PairMessage
 
   data object PopDictionary : TranslatorMessage()
 

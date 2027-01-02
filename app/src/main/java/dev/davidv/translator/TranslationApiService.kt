@@ -139,7 +139,7 @@ class TranslationApiService : Service() {
         startHttpServer(
           config,
           object : HttpServerHost {
-            override fun catalog(): CatalogHandle? = app.catalogRepository.catalog.value.planarHandle()
+            override fun catalog(): CatalogHandle? = app.catalogRepository.catalog.value.handle
 
             override fun settings(): ServeSettings = serveSettings(app.settingsManager.settings.value)
           },

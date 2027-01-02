@@ -18,10 +18,6 @@
 package dev.davidv.translator
 
 import android.util.Log
-import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
-import uniffi.bindings.HyRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,8 +36,6 @@ class TranslationService(
 
   // Native translations wait for each other where cancellation can't reach, so they wait here instead.
   private val engineTurn = Mutex()
-
-  private suspend fun <T> onEngine(translate: suspend () -> T): T = engineTurn.withLock { withContext(Dispatchers.IO) { translate() } }
 
   // The native context is shared by every language direction.
   suspend fun preloadModel(
@@ -93,61 +87,24 @@ class TranslationService(
     to: Language,
     text: String,
   ): TranslationResult =
-    translateWithAlternatives(to, text, "Translation") { catalog, request ->
-      catalog.translateTextWithAlternatives(from, to, text, request)
-    }
-
-  /**
-   * Re-translate [source] forcing [forcedPrefix] as the start of the output
-   * (the confirmed target text up to and including a user-picked word), then
-   * free-run the rest. Returns the steered translation with fresh alternatives.
-   */
-  suspend fun steer(
-    from: Language,
-    to: Language,
-    source: String,
-    forcedPrefix: String,
-  ): TranslationResult =
-    translateWithAlternatives(to, source, "Steer") { catalog, request ->
-      catalog.steer(from, to, source, forcedPrefix, request)
-    }
-
-  private suspend fun translateWithAlternatives(
-    to: Language,
-    source: String,
-    operation: String,
-    translate: (LanguageCatalog, HyRequest) -> TranslationWithAlternatives,
-  ): TranslationResult =
-    onEngine {
-      val translation =
+    withContext(Dispatchers.IO) {
+      val result =
         try {
-          suspendCancellableCoroutine<TranslationWithAlternatives> { continuation ->
-            val request = HyRequest()
-            continuation.invokeOnCancellation { request.cancel() }
-            try {
-              continuation.resume(translate(catalogRepository.catalog.value, request))
-            } catch (e: Exception) {
-              continuation.resumeWithException(e)
-            }
-          }
+          engineTurn.withLock { catalogRepository.catalog.value.translateText(from, to, text) }
         } catch (e: CatalogException.MissingAsset) {
-          return@onEngine TranslationResult.Error("Translation model unavailable")
+          return@withContext TranslationResult.Error("Translation model unavailable")
         } catch (e: CatalogException.Other) {
-          Log.e("TranslationService", "$operation failed", e)
-          return@onEngine TranslationResult.Error("$operation failed: ${e.message}")
+          Log.e("TranslationService", "Translation failed", e)
+          return@withContext TranslationResult.Error("Translation failed: ${e.message}")
         }
-      // A superseded native call can finish after cancellation. Skip its post-processing.
       currentCoroutineContext().ensureActive()
-      val result = translation.translatedText
       val transliterated =
         if (to.code != "zh" && to.code != "zh_hant" && settingsManager.settings.value.enableOutputTransliteration) {
           transliterate(result, to)
         } else {
           null
         }
-      TranslationResult.Success(
-        TranslatedText(result, transliterated, source = source, alternatives = translation.alternatives),
-      )
+      TranslationResult.Success(TranslatedText(result, transliterated))
     }
 
   /**

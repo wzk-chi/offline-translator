@@ -94,7 +94,7 @@ class AidlTranslationService : Service() {
           fromLanguageStr,
           toLanguageStr,
           callback,
-          detect = { langs -> translationCoordinator.detectHtmlLanguage(html, langs) },
+          detect = { langs -> translationCoordinator.detectLanguageRobust(html, null, langs, isHtml = true) },
           translate = { from, to ->
             try {
               Outcome.Translated(translationCoordinator.translateHtml(from, to, html))
@@ -121,7 +121,7 @@ class AidlTranslationService : Service() {
     val toLanguage = toLanguageStr?.takeIf { it.isNotEmpty() }?.let { catalog.languageByCode(it) }
 
     serviceScope.launch {
-      val langs = LanguageAvailabilityState.of(catalog).sourceLanguages()
+      val langs = catalog.availability.sourceLanguages()
       val from = fromLanguage ?: detect(langs)
       Log.d(tag, "Detected lang $from")
       if (from == null) {

@@ -6,14 +6,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.GLES20
 
-/**
- *  GLES/EGL boilerplate shared by the live render threads — the camera
- *  ([dev.davidv.translator.ui.components.LiveGlSurfaceView]) and the screen-capture
- *  worker ([dev.davidv.translator.screenTranslate.ScreenCaptureGlWorker]). Both mint
- *  a `GL_TEXTURE_EXTERNAL_OES` source texture and bring up an ES3 display+context the
- *  same way; only the EGL config attribs (alpha size, WINDOW vs WINDOW|PBUFFER) and
- *  the surface lifecycle differ, so those stay in each thread.
- */
+/** EGL context and external source texture for screen capture. */
 object GlEgl {
   // android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES — using the literal avoids the
   // GLES11Ext import (which only exists for this one constant).

@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">Échec de la reconnaissance de texte</string>
     <string name="ocr_models_missing">Les modèles de reconnaissance de texte sont manquants. Ouvrez Gérer les langues dans l\'application pour réparer.</string>
     <string name="assistant_set_source_live">Définissez une langue source par défaut dans les Paramètres pour utiliser la traduction d\'écran en direct.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Mise à jour des modèles vocaux</string>
-    <string name="migration_accept_convert">Accepter et convertir</string>
-    <string name="migration_delete_all">Tout supprimer à la place</string>
-    <string name="migration_converting">Conversion de %1$d sur %2$d</string>
-    <string name="migration_optimizing">Optimisation des modèles</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Vous avez %1$d modèle de synthèse vocale à convertir vers un nouveau format. Cela prendra environ %2$d secondes. Vous économiserez %3$.0f Mo d\'espace disque.</item>
-        <item quantity="other">Vous avez %1$d modèles de synthèse vocale à convertir vers un nouveau format. Cela prendra environ %2$d secondes. Vous économiserez %3$.0f Mo d\'espace disque.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Traduction du fichier</string>
     <string name="doc_notif_translated">Fichier traduit</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">Ouvrez l\'onglet Documents pour traduire des images ou des fichiers EPUB, PDF et TXT.</string>
     <string name="howto_dict_title">Recherche dans le dictionnaire</string>
     <string name="howto_dict_body">Appui long sur un mot d\'une traduction pour voir sa définition. Données issues de Wiktionary.</string>
-    <string name="howto_alt_title">Choisir des mots alternatifs</string>
-    <string name="howto_alt_body">Touchez le bouton des alternatives, puis touchez n\'importe quel mot pour le remplacer. Le modèle peut proposer quelques alternatives ; sinon, vous pouvez saisir la vôtre. Le reste de la phrase est retraduit en conséquence.</string>
     <string name="howto_voice_title">Changer de voix ou de vitesse</string>
     <string name="howto_voice_body">Appui long sur le bouton de lecture pour choisir une autre voix ou ajuster la vitesse de lecture.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">Résultat de la traduction</string>
     <string name="a11y_output_textview">Texte de sortie</string>
     <string name="a11y_copy_translation">Copier la traduction</string>
-    <string name="a11y_alternatives_mode_on">Quitter le mode alternatives</string>
-    <string name="a11y_alternatives_mode_off">Mode alternatives : touchez un mot pour voir d\'autres traductions</string>
-    <string name="a11y_close_alternatives">Fermer les alternatives</string>
-    <string name="alt_custom_entry">Saisissez votre mot…</string>
-    <string name="alt_custom_label">Votre mot</string>
-    <string name="alt_custom_preview_label">Aperçu</string>
     <string name="a11y_dictionary_mode_on">Quitter le mode dictionnaire</string>
     <string name="a11y_dictionary_mode_off">Mode dictionnaire : touchez un mot pour le rechercher</string>
     <string name="a11y_source_document">Document</string>

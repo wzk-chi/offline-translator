@@ -17,20 +17,7 @@
 
 package dev.davidv.translator
 
-/** Single-call JNI fast-path for the live-camera planar OCR pipeline.
- *
- *  Per-frame entry point: [processFrameGl] borrows the camera's
- *  `GL_TEXTURE_EXTERNAL_OES`, GPU-renders canonical luma into a small
- *  `Vec<u8>` to feed the tracker, then presents the camera + overlay
- *  composite straight to the bound EGL surface via the native
- *  `GlesRenderer` — all in one JNI call. Acquire/refresh frames read
- *  full-res RGBA back from the same texture inside the call.
- *
- *  Returns a packed `Long` so Kotlin doesn't need a follow-up uniffi
- *  call for the debug-pill update. Detailed async-job telemetry (rec
- *  counts, ms, cancel) is *not* packed in — poll
- *  `LivePlanarTracker.lastAcquireTelemetry()` to refresh the pill.
- */
+/** GPU capture and overlay presentation for screen translation. */
 internal object LivePipelineJni {
   init {
     System.loadLibrary("bindings")
@@ -48,27 +35,10 @@ internal object LivePipelineJni {
   @JvmStatic
   external fun destroyGlRenderer(rendererPtr: Long)
 
-  /** Switch a renderer to overlay-only present: [processFrameGl] then draws
-   *  only the overlays over a transparent clear (premultiplied), skipping the
-   *  camera passthrough — for a translucent FLAG_SECURE window floating over
-   *  the live screen (the MediaProjection screen-translate path). Call once on
-   *  the GL thread after [createGlRenderer]. Tracker readbacks are unaffected. */
-  @JvmStatic
-  external fun setRendererOverlayOnly(rendererPtr: Long)
-
-  /** Set the renderer's parametric overlay opacity (0..1). The screen path
-   *  uses this to control overlay opacity independently of the touch-capped
-   *  window alpha; camera leaves it at the 1.0 default. */
-  @JvmStatic
-  external fun setRendererOverlayAlpha(
-    rendererPtr: Long,
-    alpha: Float,
-  )
-
   /** Dispatch a screen acquire: GPU-render the detector gray + recognition RGBA
    *  off the captured texture and hand the frame to the background OCR worker.
    *  Non-blocking — detect/rec/translate runs off the GL thread; poll
-   *  [screenAcquireState] and call [screenPresentOverlay] when the version bumps.
+   *  [screenAcquireState] and call [screenPresentOverlayGl] when the version bumps.
    *  Returns 1 if dispatched. */
   @JvmStatic
   external fun screenDispatchAcquire(
@@ -133,88 +103,4 @@ internal object LivePipelineJni {
     pipelinePtr: Long,
     nowNs: Long,
   ): Int
-
-  /** DEBUG: read back the canonical RGBA frame (top-down, `cw*ch*4` bytes) the
-   *  tracker/recognizer sees, for on-device inspection. Call on the GL thread
-   *  after a [processFrameGl] (so the external source + uv are set). Empty on
-   *  failure. */
-  @JvmStatic
-  external fun debugReadCanonicalRgba(
-    rendererPtr: Long,
-    canonicalWidth: Int,
-    canonicalHeight: Int,
-    displayXform: FloatArray,
-  ): ByteArray
-
-  /** Per-frame GPU path. Call on the GL render thread; follow with
-   *  `eglSwapBuffers`. Returns a packed `Long` (see [FrameResult.unpack]);
-   *  `compositeOk` means a frame was drawn.
-   *
-   *  - `cameraTexId`: id of the `GL_TEXTURE_EXTERNAL_OES` the camera's
-   *    `SurfaceTexture` writes into. Must be valid for the duration of
-   *    the call.
-   *  - `canonicalWidth/Height`: small downscaled tracker frame size (the
-   *    R8 readback the GPU produces feeds the BRIEF tracker at these
-   *    dims). Capped to ~1000 on the long side; preserves surface aspect.
-   *  - `surfaceWidth/Height`: EGL window surface dims; viewport for the
-   *    final composite into FBO 0.
-   *  - `uvXform`: row-major 3×3 mapping display UV [0,1]² → external-OES
-   *    texture UV (sensor orientation). Derived from
-   *    `SurfaceTexture.getTransformMatrix`.
-   *  - `displayXform`: row-major 3×3 mapping canonical-pixel coords
-   *    (top-left origin, y-down) → clip space. */
-  @JvmStatic
-  external fun processFrameGl(
-    pipelinePtr: Long,
-    rendererPtr: Long,
-    cameraTexId: Int,
-    canonicalWidth: Int,
-    canonicalHeight: Int,
-    surfaceWidth: Int,
-    surfaceHeight: Int,
-    uvXform: FloatArray,
-    displayXform: FloatArray,
-    timestampNs: Long,
-  ): Long
-
-  /** Decoded per-frame result (see Rust `pack_result` for the bit
-   *  layout). `compositeOk == false` means no frame was drawn this
-   *  tick. */
-  data class FrameResult(
-    val state: uniffi.bindings.PlanarTrackerState,
-    val anchorIdLow16: Long,
-    val inliers: Int,
-    val scale: Float,
-    val compositeOk: Boolean,
-    val startedAcquire: Boolean,
-    val startedRefresh: Boolean,
-  ) {
-    companion object {
-      fun unpack(packed: Long): FrameResult? {
-        if (packed == 0L) return null
-        val state =
-          when ((packed ushr 62) and 0x3L) {
-            0L -> uniffi.bindings.PlanarTrackerState.IDLE
-            1L -> uniffi.bindings.PlanarTrackerState.ACQUIRING
-            2L -> uniffi.bindings.PlanarTrackerState.LOCKED
-            else -> uniffi.bindings.PlanarTrackerState.LOST
-          }
-        val compositeOk = ((packed ushr 61) and 0x1L) != 0L
-        val inliers = ((packed ushr 45) and 0xFFFFL).toInt()
-        val anchorLo = (packed ushr 29) and 0xFFFFL
-        val startedAcquire = ((packed ushr 28) and 0x1L) != 0L
-        val startedRefresh = ((packed ushr 27) and 0x1L) != 0L
-        val scale = (packed and 0x1FFFFFL).toFloat() / 1024f
-        return FrameResult(
-          state,
-          anchorLo,
-          inliers,
-          scale,
-          compositeOk,
-          startedAcquire,
-          startedRefresh,
-        )
-      }
-    }
-  }
 }

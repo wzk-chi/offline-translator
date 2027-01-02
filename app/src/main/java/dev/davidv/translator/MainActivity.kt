@@ -91,15 +91,11 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       TranslatorTheme {
-        MigrationGate(
-          catalogRepository = app.catalogRepository,
-        ) {
-          TranslatorApp(
-            viewModel = viewModel,
-            startScreen = startScreen,
-            onClose = { finish() },
-          )
-        }
+        TranslatorApp(
+          viewModel = viewModel,
+          startScreen = startScreen,
+          onClose = { finish() },
+        )
       }
     }
   }

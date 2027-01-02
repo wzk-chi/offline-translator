@@ -156,15 +156,6 @@
     <string name="assistant_ocr_failed">文字识别失败</string>
     <string name="ocr_models_missing">缺少文字识别模型。请在应用中打开语言管理进行修复。</string>
     <string name="assistant_set_source_live">在设置中设定默认源语言即可使用实时屏幕翻译。</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">正在更新语音模型</string>
-    <string name="migration_accept_convert">接受并转换</string>
-    <string name="migration_delete_all">改为全部删除</string>
-    <string name="migration_converting">正在转换 %2$d 个中的第 %1$d 个</string>
-    <string name="migration_optimizing">正在优化模型</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">你有 %1$d 个语音合成模型需要转换为新格式。大约需要 %2$d 秒。你将节省 %3$.0f MB 的磁盘空间。</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">正在翻译文件</string>
     <string name="doc_notif_translated">已翻译文件</string>
@@ -211,8 +202,6 @@
     <string name="howto_docs_body">打开“文档”标签页即可翻译图片或 EPUB、PDF 和 TXT 文件。</string>
     <string name="howto_dict_title">词典查询</string>
     <string name="howto_dict_body">长按任何单词，然后按“词典”查看其定义。也可轻触词典按钮，然后轻按任何单词。数据来自维基词典。</string>
-    <string name="howto_alt_title">选择替换词</string>
-    <string name="howto_alt_body">点按替换词按钮，然后点按任意词语进行替换。模型可能会提供一些候选词，如果没有，你也可以自行输入。句子的其余部分会重新翻译以保持连贯。</string>
     <string name="howto_voice_title">更改语音或速度</string>
     <string name="howto_voice_body">长按播放按钮即可选择不同的语音或调整播放速度。</string>
     <!-- feature row labels -->
@@ -245,12 +234,6 @@
     <string name="a11y_translation_output">翻译结果</string>
     <string name="a11y_output_textview">输出文字</string>
     <string name="a11y_copy_translation">复制译文</string>
-    <string name="a11y_alternatives_mode_on">退出替换词模式</string>
-    <string name="a11y_alternatives_mode_off">替换词模式：点按词语查看其他译法</string>
-    <string name="a11y_close_alternatives">关闭替换词</string>
-    <string name="alt_custom_entry">自行输入…</string>
-    <string name="alt_custom_label">你的词语</string>
-    <string name="alt_custom_preview_label">预览</string>
     <string name="a11y_dictionary_mode_on">退出词典模式</string>
     <string name="a11y_dictionary_mode_off">词典模式：点按词语进行查询</string>
     <string name="a11y_source_document">文档</string>

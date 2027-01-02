@@ -94,11 +94,6 @@ private val sections =
             bodyRes = R.string.howto_dict_body,
           ),
           Tip(
-            iconRes = R.drawable.alt_route,
-            titleRes = R.string.howto_alt_title,
-            bodyRes = R.string.howto_alt_body,
-          ),
-          Tip(
             iconRes = R.drawable.volume_up,
             titleRes = R.string.howto_voice_title,
             bodyRes = R.string.howto_voice_body,

@@ -53,31 +53,30 @@ data class LanguageAvailabilityState(
 
   fun allLanguages(): List<Language> = all
 
-  // Restrict picker candidates only. Existing pairs and the download catalog stay usable.
-  fun forPicker(downloadedOnly: Boolean): LanguageAvailabilityState =
-    if (!downloadedOnly) this else copy(availableLanguages = availableLanguages.filter {
-      with(it.availability) { asrFiles || dictionaryFiles || ttsFiles }
-    })
+  // Each catalog publication gets a new state, so the filtered index lives only
+  // as long as the underlying install state.
+  private val downloaded: LanguageAvailabilityState by lazy {
+    val rows = availableLanguages.filter { with(it.availability) { asrFiles || dictionaryFiles || ttsFiles } }
+    if (rows.size == availableLanguages.size) this else copy(availableLanguages = rows)
+  }
 
-  private fun isSource(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasToEnglish
-  private fun isTarget(entry: LanguageAvailabilityEntry): Boolean = entry.availability.hasFromEnglish
+  fun forPicker(downloadedOnly: Boolean): LanguageAvailabilityState = if (downloadedOnly) downloaded else this
 
-  private val sources = availableLanguages.filter(::isSource).map { it.language }
-  val speechSources = all.filter { availabilityFor(it)?.asrFiles == true }
-  private val ocrSources = sources.filter { availabilityFor(it)?.ocrFiles == true }
-  private val targets = availableLanguages.filter(::isTarget).map { it.language }
+  private inline fun languagesWith(matches: (LangAvailability) -> Boolean): List<Language> =
+    availableLanguages.mapNotNull { if (matches(it.availability)) it.language else null }
 
-  fun canBeSource(language: Language): Boolean = byCode[language.code]?.let(::isSource) == true
+  private val sources = languagesWith { it.hasToEnglish }
+  val speechSources = languagesWith { it.asrFiles }
+  private val ocrSources = languagesWith { it.hasToEnglish && it.ocrFiles }
+  private val targets = languagesWith { it.hasFromEnglish }
 
-  fun canBeTarget(language: Language): Boolean = byCode[language.code]?.let(::isTarget) == true
+  fun canBeSource(language: Language): Boolean = availabilityFor(language)?.hasToEnglish == true
+
+  fun canBeTarget(language: Language): Boolean = availabilityFor(language)?.hasFromEnglish == true
 
   fun sourceLanguages(requireOcr: Boolean = false): List<Language> = if (requireOcr) ocrSources else sources
 
   fun targetLanguages(): List<Language> = targets
-
-  companion object {
-    fun of(catalog: LanguageCatalog): LanguageAvailabilityState = catalog.availability
-  }
 }
 
 class LanguageStateManager(
@@ -87,8 +86,8 @@ class LanguageStateManager(
   val catalog: StateFlow<LanguageCatalog> = catalogRepository.catalog
   val languageState: StateFlow<LanguageAvailabilityState> =
     catalog
-      .map(LanguageAvailabilityState::of)
-      .stateIn(scope, SharingStarted.Eagerly, LanguageAvailabilityState.of(catalog.value))
+      .map { it.availability }
+      .stateIn(scope, SharingStarted.Eagerly, catalog.value.availability)
 
   private val _fileEvents = MutableSharedFlow<FileEvent>()
   val fileEvents: SharedFlow<FileEvent> = _fileEvents.asSharedFlow()
@@ -136,10 +135,5 @@ class LanguageStateManager(
     to: Language,
   ): Boolean = catalog.value.canSwapLanguages(from, to)
 
-  fun canTranslate(
-    from: Language,
-    to: Language,
-  ): Boolean {
-    return catalog.value.canTranslate(from, to)
-  }
+  fun canTranslate(from: Language, to: Language): Boolean = catalog.value.canTranslate(from, to)
 }

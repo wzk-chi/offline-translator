@@ -29,7 +29,7 @@ https://github.com/user-attachments/assets/bf774a4f-3d58-49b7-b4e2-cb30eb395b39
 
 ## Supported languages
 
-The [text language map](app/src/main/bindings/hy/vox_languages.json) lists 33 languages and script variants. The [resource catalog](app/src/main/assets/index_v8.json) also retains existing dictionary and voice entries. Availability varies by language. Device and translation quality testing is pending.
+The [text language map](app/src/main/bindings/vox/vox_languages.json) lists 33 languages and script variants. The [resource catalog](app/src/main/assets/index_v8.json) also retains existing dictionary and voice entries. Availability varies by language. Device and translation quality testing is pending.
 
 ## Tech
 

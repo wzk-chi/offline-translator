@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">படத்திலிருந்து உரை அடையாளம் காண்பது தோல்வியடைந்தது</string>
     <string name="ocr_models_missing">உரை அடையாளம் காணும் மாதிரிகள் இல்லை. சரிசெய்ய, ஆப்பில் மொழி மேலாண்மையைத் திற.</string>
     <string name="assistant_set_source_live">நேரலைத் திரை மொழிபெயர்ப்பைப் பயன்படுத்த அமைப்புகளில் இயல்பான மூல மொழியை அமைக்கவும்.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">குரல் மாடல்களைப் புதுப்பிக்கிறது</string>
-    <string name="migration_accept_convert">ஏற்று மாற்று</string>
-    <string name="migration_delete_all">அதற்குப் பதிலாக அனைத்தையும் நீக்கு</string>
-    <string name="migration_converting">%2$d இல் %1$d மாற்றப்படுகிறது</string>
-    <string name="migration_optimizing">மாடல்களை மேம்படுத்துகிறது</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">புதிய வடிவத்திற்கு மாற்ற உங்களிடம் %1$d குரல் மாடல் உள்ளது. இதற்கு சுமார் %2$d வினாடிகள் ஆகும். நீங்கள் %3$.0f MB சேமிப்பக இடத்தைச் சேமிப்பீர்கள்.</item>
-        <item quantity="other">புதிய வடிவத்திற்கு மாற்ற உங்களிடம் %1$d குரல் மாடல்கள் உள்ளன. இதற்கு சுமார் %2$d வினாடிகள் ஆகும். நீங்கள் %3$.0f MB சேமிப்பக இடத்தைச் சேமிப்பீர்கள்.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">கோப்பை மொழிபெயர்க்கிறது</string>
     <string name="doc_notif_translated">மொழிபெயர்த்த கோப்பு</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">படங்களை அல்லது EPUB, PDF, TXT கோப்புகளை மொழிபெயர்க்க Documents டேப்பைத் திறக்கவும்.</string>
     <string name="howto_dict_title">அகராதியில் தேடு</string>
     <string name="howto_dict_body">மொழிபெயர்ப்பில் உள்ள எந்த சொல்லையும் நீண்ட நேரம் அழுத்தினால் அதன் பொருளைக் காணலாம். தரவு Wiktionary-இல் இருந்து பெறப்பட்டது.</string>
-    <string name="howto_alt_title">மாற்றுச் சொற்களைத் தேர்ந்தெடு</string>
-    <string name="howto_alt_body">மாற்றுகள் பட்டனைத் தட்டி, பிறகு எந்தச் சொல்லையும் தட்டி அதை மாற்றலாம். மாடல் சில மாற்றுகளை வழங்கலாம்; இல்லையெனில் நீங்களே ஒன்றை எழுதலாம். அதற்கு ஏற்ப வாக்கியத்தின் மீதிப் பகுதி மீண்டும் மொழிபெயர்க்கப்படும்.</string>
     <string name="howto_voice_title">குரல் அல்லது வேகத்தை மாற்று</string>
     <string name="howto_voice_body">வேறு குரலைத் தேர்ந்தெடுக்க அல்லது ஒலிபரப்பு வேகத்தைச் சரிசெய்ய பிளே பட்டனை நீண்ட நேரம் அழுத்தவும்.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">மொழிபெயர்ப்பு முடிவு</string>
     <string name="a11y_output_textview">வெளியீட்டு உரை</string>
     <string name="a11y_copy_translation">மொழிபெயர்ப்பை நகலெடு</string>
-    <string name="a11y_alternatives_mode_on">மாற்றுகள் பயன்முறையிலிருந்து வெளியேறு</string>
-    <string name="a11y_alternatives_mode_off">மாற்றுகள் பயன்முறை: பிற மொழிபெயர்ப்புகளைக் காண ஒரு சொல்லைத் தட்டவும்</string>
-    <string name="a11y_close_alternatives">மாற்றுகளை மூடு</string>
-    <string name="alt_custom_entry">நீங்களே எழுதுங்கள்…</string>
-    <string name="alt_custom_label">உங்கள் சொல்</string>
-    <string name="alt_custom_preview_label">முன்னோட்டம்</string>
     <string name="a11y_dictionary_mode_on">அகராதி பயன்முறையிலிருந்து வெளியேறு</string>
     <string name="a11y_dictionary_mode_off">அகராதி பயன்முறை: ஒரு சொல்லின் பொருளைக் காண அதைத் தட்டவும்</string>
     <string name="a11y_source_document">ஆவணம்</string>

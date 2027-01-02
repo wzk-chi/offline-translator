@@ -69,14 +69,13 @@ class DownloadManager(
   private val asrLock = Mutex()
 
   private val modelLock = Mutex()
-  internal val modelStore get() = VoxModelStore(context, filePathManager.currentBaseDir())
-  private val setupPrefs = context.getSharedPreferences("hy_setup", Context.MODE_PRIVATE)
+  private val setupPrefs = context.getSharedPreferences("vox_setup", Context.MODE_PRIVATE)
   private val pending = MutableStateFlow(restorePending())
   internal val pendingModel: StateFlow<DownloadRequest.Model?> = pending.asStateFlow()
 
   private fun restorePending(): DownloadRequest.Model? {
+    if (!setupPrefs.getBoolean("pending", false)) return null
     val catalog = catalogRepository.catalog.value
-    if (setupPrefs.getString("tier", null) != "vox") return null
     val source = setupPrefs.getString("source", null)
     val target = setupPrefs.getString("target", null)
     val pair = if (source != null && target != null) MainLanguagePair(source, target) else null
@@ -95,7 +94,14 @@ class DownloadManager(
   }
 
   private fun savePending(request: DownloadRequest.Model?) {
-    val features = request?.extras.orEmpty().mapNotNull { extra ->
+    // Only restore installations. The document permission is temporary.
+    val editor = setupPrefs.edit().clear()
+    if (request == null || request.remove) {
+      editor.apply()
+      pending.value = request
+      return
+    }
+    val features = request.extras.mapNotNullTo(mutableSetOf()) { extra ->
       when (extra) {
         is DownloadRequest.Core -> "core:${extra.language.code}"
         is DownloadRequest.Dictionary -> "dictionary:${extra.language.code}"
@@ -104,10 +110,9 @@ class DownloadManager(
         else -> null
       }
     }
-    // Do not restore destructive operations or a temporary document permission.
-    setupPrefs.edit().clear().putString("tier", if (request != null && !request.remove) "vox" else null)
-      .putString("source", request?.pair?.sourceCode).putString("target", request?.pair?.targetCode)
-      .putStringSet("features", features.toSet()).apply()
+    editor.putBoolean("pending", true)
+      .putString("source", request.pair?.sourceCode).putString("target", request.pair?.targetCode)
+      .putStringSet("features", features).apply()
     pending.value = request
   }
 
@@ -122,21 +127,33 @@ class DownloadManager(
     synchronized(lock) { savePending(request.copy(importUri = null)) }
   }
 
-  fun enqueue(request: DownloadRequest) {
-    // Core now installs only the shared OCR and language support assets.
-    when (request) {
-      is DownloadRequest.Asr -> enqueue(DownloadRequest.Core(request.language))
-      is DownloadRequest.Dictionary -> enqueue(DownloadRequest.Core(request.language))
-      is DownloadRequest.Tts -> enqueue(DownloadRequest.Core(request.language))
-      else -> Unit
-    }
+  fun enqueue(request: DownloadRequest) = enqueueAll(listOf(request))
+
+  internal fun enqueueAll(requests: List<DownloadRequest>) {
+    if (requests.isEmpty()) return
     synchronized(lock) {
-      if (request.id in runs) return
-      if (request is DownloadRequest.Model) savePending(request)
-      val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { execute(request) }
-      runs[request.id] = job
-      published.value += request.id to DownloadStatus.Queued
-      job.start()
+      val queued = mutableMapOf<DownloadId, DownloadStatus>()
+      fun queue(request: DownloadRequest) {
+        val id = request.id
+        if (id in runs) return
+        if (request is DownloadRequest.Model) savePending(request)
+        runs[id] = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { execute(request) }
+        queued[id] = DownloadStatus.Queued
+      }
+
+      for (request in requests) {
+        // Single-feature downloads need the same shared assets as a full language.
+        when (request) {
+          is DownloadRequest.Asr -> queue(DownloadRequest.Core(request.language))
+          is DownloadRequest.Dictionary -> queue(DownloadRequest.Core(request.language))
+          is DownloadRequest.Tts -> queue(DownloadRequest.Core(request.language))
+          else -> Unit
+        }
+        queue(request)
+      }
+      if (queued.isEmpty()) return
+      published.value += queued
+      for (id in queued.keys) runs.getValue(id).start()
     }
   }
 
@@ -176,25 +193,29 @@ class DownloadManager(
   }
 
   internal fun missingBytes(requests: List<DownloadRequest>, catalog: LanguageCatalog): Long =
-    requests.flatMap { planFor(it, catalog)?.tasks.orEmpty() }
+    requests.asSequence().flatMap { planFor(it, catalog)?.tasks.orEmpty() }
       .distinctBy { it.installPath }.sumOf { it.sizeBytes.toLong() }
 
   private suspend fun installModel(request: DownloadRequest.Model, run: Job) {
-    val store = modelStore
+    val baseDir = filePathManager.currentBaseDir()
+    val store = VoxModelStore(context, baseDir)
     if (request.remove) {
       store.uninstall()
     } else {
-      val needed = (if (store.installed) 0L else VoxModel.bytes) + missingBytes(request.extras, catalogRepository.catalog.value)
-      val space = filePathManager.currentBaseDir().usableSpace
-      check(space >= needed) { context.getString(R.string.hy_space, (needed - space) / 1_000_000L + 1) }
-      store.install(request.importUri) { done -> publish(request.id, run, DownloadStatus.Running(done, VoxModel.bytes)) }
+      val catalog = catalogRepository.catalog.value
+      if (!catalog.availability.hasLanguages) {
+        val needed = VoxModel.bytes + missingBytes(request.extras, catalog)
+        val space = baseDir.usableSpace
+        check(space >= needed) { context.getString(R.string.vox_space, (needed - space) / 1_000_000L + 1) }
+        store.install(request.importUri) { done -> publish(request.id, run, DownloadStatus.Running(done, VoxModel.bytes)) }
+      }
       request.pair?.let { pair -> settingsManager.update { it.copy(lastMainPair = pair) } }
     }
     catalogRepository.refresh()
-    // Extras use their own queue ids and can finish after the first text translation.
-    request.extras.distinctBy { it.id }.forEach(::enqueue)
     synchronized(lock) {
-      if (runs[request.id] === run) savePending(null)
+      if (runs[request.id] !== run) return
+      enqueueAll(request.extras)
+      savePending(null)
     }
   }
 
@@ -230,7 +251,7 @@ class DownloadManager(
       is DownloadRequest.Tts -> catalog.planDownload(request.language.code, Feature.TTS, request.packId)
       is DownloadRequest.Asr -> catalog.planDownload(request.language.code, Feature.ASR)
       is DownloadRequest.OcrUpgrade -> catalog.planOcrEngineUpgrades(request.languages.map { it.code }, request.engine)
-      is DownloadRequest.Model -> error("Model weights have their own manifest")
+      is DownloadRequest.Model -> error("Model installation is handled separately")
       is DownloadRequest.TtsUpgrade -> catalog.planTtsUpgrades(request.languages.map { it.code })
       is DownloadRequest.Support -> catalog.planSupportDownloadByKind(request.kind.wire)
       DownloadRequest.Repair -> catalog.planRepair()
@@ -259,7 +280,7 @@ class DownloadManager(
       is DownloadRequest.Tts -> context.getString(R.string.download_failed_tts, request.language.displayName)
       is DownloadRequest.Asr -> context.getString(R.string.download_failed_asr, request.language.displayName)
       is DownloadRequest.OcrUpgrade -> context.getString(R.string.download_failed_ocr_batch)
-      is DownloadRequest.Model -> error.message ?: context.getString(R.string.hy_incomplete)
+      is DownloadRequest.Model -> error.message ?: context.getString(R.string.vox_incomplete)
       is DownloadRequest.TtsUpgrade -> context.getString(R.string.download_failed_tts_batch)
       is DownloadRequest.Support ->
         when (request.kind) {

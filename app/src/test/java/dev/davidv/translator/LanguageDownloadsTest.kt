@@ -3,6 +3,7 @@ package dev.davidv.translator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +24,22 @@ class LanguageDownloadsTest {
     LanguageAvailabilityState(true, rows.map { it.selectedDownloads(keys) })
 
   private fun LanguageAvailabilityState.codes() = forPicker(true).sourceLanguages().map { it.code }
+
+  @Test
+  fun pickerReusesItsIndexUntilTheCatalogChanges() {
+    val en = row("en")
+    val rows = listOf(en, row("ru"))
+    val first = state(rows, setOf("en:ASR"))
+    assertSame(en, first.availableLanguages.first())
+    assertSame(first, first.forPicker(false))
+    assertSame(first.forPicker(true), first.forPicker(true))
+    assertEquals(listOf("en"), first.codes())
+
+    val second = state(rows, setOf("en:ASR", "ru:ASR"))
+    assertSame(second, second.forPicker(true))
+    assertEquals(listOf("en", "ru"), second.codes())
+    assertEquals(listOf("en"), first.codes())
+  }
 
   @Test
   fun addingThenRemovingLanguagesReusesOnlyTheRequestedFeatures() {
@@ -65,11 +82,8 @@ class LanguageDownloadsTest {
   }
 
   @Test
-  fun migrationUsesIndependentPacksThenSavedPairWithoutGuessingOtherOwners() {
+  fun filesAloneDoNotSelectLanguages() {
     val rows = listOf(row("en", tts = true), row("ru"), row("uk"), row("id"), row("ms"))
-    val keys = inferLanguageDownloads(rows, setOf("en", "id"), ::speechGroup) { listOf(it) }
-    assertEquals(setOf("en:TTS", "en:ASR", "id:ASR"), keys)
-    val unknown = inferLanguageDownloads(rows, emptySet(), ::speechGroup) { listOf(it) }
-    assertEquals(listOf("en"), state(rows, unknown).codes())
+    assertTrue(state(rows, emptySet()).codes().isEmpty())
   }
 }

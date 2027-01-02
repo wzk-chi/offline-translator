@@ -179,15 +179,6 @@
     <string name="assistant_ocr_failed">Optiline märgituvastus ei toiminud</string>
     <string name="ocr_models_missing">Optilise märgituvastuse mudelid puuduvad. Parandamiseks ava rakenduses keeltehaldus.</string>
     <string name="assistant_set_source_live">Reaalajas ekraanitõlke jaoks määratle Seadistustest vaikimisi lähtekeel.</string>
-    <string name="migration_updating_speech_models">Uuendan kõnemudeleid</string>
-    <string name="migration_accept_convert">Nõustu ja teisenda</string>
-    <string name="migration_delete_all">Selle asemel kustuta kõik</string>
-    <string name="migration_converting">Teisendan: %1$d / %2$d</string>
-    <string name="migration_optimizing">Optimeerin mudeleid</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Uude vormingusse teisendamiseks on sul %1$d kõnesünteesi mudel. Selleks kulub umbes %2$d sekundit ja sa säästad %3$.0f MB andmeruumi.</item>
-        <item quantity="other">Uude vormingusse teisendamiseks on sul %1$d kõnesünteesi mudelit. Selleks kulub umbes %2$d sekundit ja sa säästad %3$.0f MB andmeruumi.</item>
-    </plurals>
     <string name="docalign_help">Dokumenti ümbritsev täpne perimeeter parandab tuvastuse kvaliteeti. On oluline, et jooned asuks tekstiga rööpselt.\n\nSuurendamine või pildi nihutamine tekitab olukorra, kus algoritm tuvastab dokumendi automaatselt, aga muul juhul saad seda ka käsitsi kohendada.</string>
     <string name="howto_section_other_apps">Muudest rakendustest</string>
     <string name="howto_share_title">Tõlkimiseks jagamine</string>
@@ -211,12 +202,6 @@
     <string name="a11y_translation_output">Tõlkeväljund</string>
     <string name="a11y_output_textview">Väljundi tekstivaade</string>
     <string name="a11y_copy_translation">Kopeeri tõlge</string>
-    <string name="a11y_alternatives_mode_on">Välju alternatiivide režiimist</string>
-    <string name="a11y_alternatives_mode_off">Alternatiivide režiim: klõpsates sõnal näed alternatiivseid tõlkeid</string>
-    <string name="a11y_close_alternatives">Sulge alternatiivid</string>
-    <string name="alt_custom_entry">Sisesta enda oma…</string>
-    <string name="alt_custom_label">Sinu sõna</string>
-    <string name="alt_custom_preview_label">Eelvaade</string>
     <string name="a11y_dictionary_mode_on">Välju sõnastikuvaatest</string>
     <string name="a11y_dictionary_mode_off">Sõnastikuvaade: klõpsates sõnal saad otsida tema vasteid</string>
     <string name="a11y_source_document">Dokument</string>
@@ -262,7 +247,6 @@
     <string name="image_crop_action">Kadreeri</string>
     <string name="tts_synthesis_error">Kõnesüntees ei toiminud antud keele puhul: %1$s. %2$s</string>
     <string name="download_failed_translation_batch">Parema kvaliteediga tõlgete allalaadimine ebaõnnestus</string>
-    <string name="howto_alt_title">Vali alternatiivsed sõnad</string>
     <string name="a11y_show_translated_image">Näita tõlgitud pilti</string>
     <string name="a11y_show_original_image">Näita algset pilti</string>
     <string name="a11y_stop_audio">Lõpeta heliväljund</string>
@@ -289,7 +273,6 @@
     <string name="a11y_switch_rectangular_crop">Kasuta ristkülikukujulist kadreerimist</string>
     <string name="a11y_download_feature">Laadi komponent alla</string>
     <string name="a11y_refresh">Uuenda andmeid</string>
-    <string name="howto_alt_body">Puuduta valikute nuppu ja seejärel puuduta mõnda sõna, et seda asendada. Mudel võib pakkuda mõningaid valikuid, muidu võid sisestada oma valiku. Ülejäänud lause tõlgitakse uuesti vastavalt sellele.</string>
     <string name="download_notif_channel_name">Allalaadimised</string>
     <string name="download_notif_channel_desc">Näita keelte andmete allalaadimiste edenemist</string>
     <string name="download_notif_title">Keelte allalaadimine</string>

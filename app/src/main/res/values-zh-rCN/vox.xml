@@ -1,0 +1,34 @@
+<resources>
+    <string name="vox_unsupported">离线翻译需要 Android 9 或更新版本及 64 位 ARM 设备和应用</string>
+    <string name="vox_incomplete">模型保存失败，请检查剩余空间后重试</string>
+    <string name="vox_load_failed">模型加载失败，请释放内存后重试</string>
+    <string name="vox_remove_failed">无法移除模型，请重试</string>
+    <string name="vox_space">还需腾出 %1$d MB 空间</string>
+    <string name="vox_removing">正在移除翻译模型…</string>
+    <string name="vox_verifying">正在校验模型并试译…</string>
+    <string name="vox_paused">等待安装模型</string>
+    <string name="vox_resume">重试</string>
+    <string name="vox_model">翻译模型</string>
+    <string name="vox_remove">移除模型</string>
+    <string name="vox_remove_confirm">移除 VoxNexus 后需重新安装模型才能翻译。已下载的语言资源会保留。</string>
+    <string name="vox_download">下载</string>
+    <string name="vox_languages">选择常用语言</string>
+    <string name="vox_back">上一步</string>
+    <string name="vox_text_only">仅文字翻译</string>
+    <string name="vox_selected">已选 %1$d 种语言 · 需下载 %2$s</string>
+    <string name="vox_minimum">请至少选择两种语言</string>
+    <string name="vox_start">开始使用</string>
+    <string name="vox_image_install">下载%1$s语言资源（%2$s）后继续翻译此图片。</string>
+    <string name="vox_image_unsupported">%1$s暂不支持图片识别。</string>
+    <string name="vox_metered">使用流量下载？</string>
+    <string name="vox_data">下载语言资源可能消耗较多流量，建议连接 Wi-Fi。</string>
+    <string name="vox_later">稍后下载</string>
+    <string name="vox_resource_update">语言资源有更新。</string>
+    <string name="vox_name">VoxNexus</string>
+    <string name="vox_description">支持中文、英语、印尼语等 33 种语言及文字变体</string>
+    <string name="vox_instructions">在官方页面登录并同意条款，下载 VoxNexus-MT-0.6B-Q4_0.gguf，回到这里导入一次即可。</string>
+    <string name="vox_official">前往官方下载页</string>
+    <string name="vox_import">导入模型</string>
+    <string name="vox_wrong_file">文件不匹配，请选择官方 VoxNexus-MT-0.6B-Q4_0.gguf</string>
+    <string name="vox_installing">正在安装翻译模型…</string>
+</resources>

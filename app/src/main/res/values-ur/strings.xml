@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">تصاویر سے متن پہچاننے میں ناکامی</string>
     <string name="ocr_models_missing">متن پہچاننے والے ماڈل غائب ہیں۔ مرمت کے لیے ایپ میں زبان کا انتظام کھولیں۔</string>
     <string name="assistant_set_source_live">براہِ راست اسکرین ترجمہ استعمال کرنے کے لیے ترتیبات میں ڈیفالٹ ماخذ زبان مقرر کریں۔</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">آواز کے ماڈلز اپ ڈیٹ ہو رہے ہیں</string>
-    <string name="migration_accept_convert">قبول کریں اور تبدیل کریں</string>
-    <string name="migration_delete_all">اس کے بجائے سب حذف کریں</string>
-    <string name="migration_converting">%2$d میں سے %1$d تبدیل ہو رہا ہے</string>
-    <string name="migration_optimizing">ماڈلز بہتر بنائے جا رہے ہیں</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">آپ کے پاس %1$d آواز کا ماڈل ہے جسے نئے فارمیٹ میں تبدیل کرنا ہے۔ اس میں تقریباً %2$d سیکنڈ لگیں گے۔ آپ ڈسک کی %3$.0f MB جگہ بچائیں گے۔</item>
-        <item quantity="other">آپ کے پاس %1$d آواز کے ماڈلز ہیں جنہیں نئے فارمیٹ میں تبدیل کرنا ہے۔ اس میں تقریباً %2$d سیکنڈ لگیں گے۔ آپ ڈسک کی %3$.0f MB جگہ بچائیں گے۔</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">فائل کا ترجمہ ہو رہا ہے</string>
     <string name="doc_notif_translated">فائل کا ترجمہ ہو گیا</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">تصاویر یا EPUB، PDF اور TXT فائلوں کا ترجمہ کرنے کے لیے دستاویزات کا ٹیب کھولیں۔</string>
     <string name="howto_dict_title">لغت میں تلاش</string>
     <string name="howto_dict_body">کسی ترجمے میں کسی بھی لفظ کی تعریف دیکھنے کے لیے اسے دبائے رکھیں۔ ڈیٹا Wiktionary سے لیا گیا ہے۔</string>
-    <string name="howto_alt_title">متبادل الفاظ چنیں</string>
-    <string name="howto_alt_body">متبادل کا بٹن دبائیں، پھر کسی بھی لفظ کو بدلنے کے لیے اسے دبائیں۔ ماڈل کچھ متبادل دے سکتا ہے، ورنہ آپ اپنا لفظ لکھ سکتے ہیں۔ باقی جملے کا اس کے مطابق دوبارہ ترجمہ ہو جاتا ہے۔</string>
     <string name="howto_voice_title">آواز یا رفتار بدلیں</string>
     <string name="howto_voice_body">مختلف آواز چننے یا پلے بیک کی رفتار ایڈجسٹ کرنے کے لیے پلے بٹن کو دبائے رکھیں۔</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">ترجمے کا نتیجہ</string>
     <string name="a11y_output_textview">نتیجے کا متن</string>
     <string name="a11y_copy_translation">ترجمہ کاپی کریں</string>
-    <string name="a11y_alternatives_mode_on">متبادل موڈ سے باہر نکلیں</string>
-    <string name="a11y_alternatives_mode_off">متبادل موڈ: دوسرے ترجمے دیکھنے کے لیے کسی لفظ کو دبائیں</string>
-    <string name="a11y_close_alternatives">متبادل بند کریں</string>
-    <string name="alt_custom_entry">اپنا لفظ لکھیں…</string>
-    <string name="alt_custom_label">آپ کا لفظ</string>
-    <string name="alt_custom_preview_label">پیش منظر</string>
     <string name="a11y_dictionary_mode_on">لغت موڈ سے باہر نکلیں</string>
     <string name="a11y_dictionary_mode_off">لغت موڈ: کسی لفظ کے معنی دیکھنے کے لیے اسے دبائیں</string>
     <string name="a11y_source_document">دستاویز</string>

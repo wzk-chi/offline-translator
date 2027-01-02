@@ -7,7 +7,7 @@ use translator::http::{HttpServer, HttpServerConfig, ServeSettings, ServerHost};
 use crate::uniffi_catalog::CatalogHandle;
 
 /// Hands out the catalog and settings to serve a request with. The app
-/// re-opens its catalog after downloads and migrations, and the user changes
+/// re-opens its catalog after downloads, and the user changes
 /// settings while the server runs, so the server asks per request instead of
 /// holding what it was started with.
 #[uniffi::export(with_foreign)]

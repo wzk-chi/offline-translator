@@ -48,13 +48,11 @@ AUX_ROLE_BY_ENGINE = {
     "sherpa_vits": "config",
     "cotovia_vits": "lexicon",
     "glowtts_hifigan": "lexicon",
-    "kokoro": "voices",
     "kokoro_mnn": "voices",
 }
 
 
 PIPER_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
-KOKORO_BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 FASIH_V2_BASE_URL = (
     "https://huggingface.co/IhorShevchuk/piper-voice-ur-fasih/resolve/34436ca6cd529d3a49a80fb09d5cc2430475c0d8"
 )
@@ -62,14 +60,7 @@ MMS_BASE_URL = "https://huggingface.co/willwade/mms-tts-multilingual-models-onnx
 COQUI_VITS_BASE_URL = "https://offline-translator.davidv.dev/tts/1"
 TTS_BASE_URL = "https://offline-translator.davidv.dev/tts"
 TTS_VERSION = 1
-KOKORO_SHARED_PACK_ID = "tts-kokoro-v1.0-core"
 KOKORO_MNN_SHARED_PACK_ID = "tts-kokoro-mnn-v1.0-core"
-KOKORO_VOICES_PACK_ID = "tts-kokoro-voices-v1.0"
-
-# The previous catalog installed every Kokoro voice into this one shared file; a
-# voice pack that existed then lists it as replaced so those installs keep working.
-KOKORO_LEGACY_VOICES_INSTALL_PATH = "bin/kokoro/voices-v1.0.bin"
-
 COTOVIA_LEXICON_PACK_IDS = {"gl": "tts-cotovia-lexicon-gl"}
 COTOVIA_LEXICON_FILES = {
     "gl": {
@@ -95,7 +86,6 @@ ENGINE_PRIORITY = {
     "mms": 1,
     "sherpa_vits": 2,
     "coqui_vits": 2,
-    "kokoro": 3,
 }
 DEFAULT_REGION_OVERRIDES = {
     "en": "US",
@@ -373,9 +363,6 @@ EXTRA_TTS_VOICES = {
         },
         "aliases": [],
     },
-    # The voice author's repo carries a retrained v2 that rhasspy/piper-voices does not
-    # have. v1 stays listed at lower priority so existing installs keep working and
-    # are offered v2 as an upgrade.
     # https://huggingface.co/IhorShevchuk/piper-voice-ur-fasih
     "ur_PK-fasih-medium": {
         "key": "ur_PK-fasih-medium",
@@ -404,8 +391,6 @@ EXTRA_TTS_VOICES = {
                 "url": f"{FASIH_V2_BASE_URL}/ur_PK-fasih-medium-model.onnx.json",
                 "priority": 1,
             },
-            "ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx": {"size_bytes": 63532015},
-            "ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx.json": {"size_bytes": 3146},
         },
         "aliases": [],
     },
@@ -635,48 +620,6 @@ EXTRA_TTS_VOICES = {
                 "url": f"{COQUI_VITS_BASE_URL}/vits-coqui-lt-cv/tokens.txt",
             },
         },
-        "aliases": [],
-    },
-    # External Kokoro model metadata source:
-    # https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
-    "ja_JP-jf_alpha-kokoro-v1.0": {
-        "engine": "kokoro",
-        "shared_pack": KOKORO_SHARED_PACK_ID,
-        "key": "ja_JP-jf_alpha-kokoro-v1.0",
-        "name": "jf_alpha (deprecated)",
-        "language": {
-            "code": "ja_JP",
-            "family": "ja",
-            "region": "JP",
-            "name_native": "日本語",
-            "name_english": "Japanese",
-            "country_english": "Japan",
-        },
-        "quality": "high",
-        "num_speakers": 1,
-        "speaker_id_map": {},
-        "files": {},
-        "aliases": [],
-    },
-    # External Kokoro model metadata source:
-    # https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
-    "ko_KR-jf_alpha-kokoro-v1.0": {
-        "engine": "kokoro",
-        "shared_pack": KOKORO_SHARED_PACK_ID,
-        "key": "ko_KR-jf_alpha-kokoro-v1.0",
-        "name": "jf_alpha (deprecated)",
-        "language": {
-            "code": "ko_KR",
-            "family": "ko",
-            "region": "KR",
-            "name_native": "한국어",
-            "name_english": "Korean",
-            "country_english": "South Korea",
-        },
-        "quality": "high",
-        "num_speakers": 1,
-        "speaker_id_map": {},
-        "files": {},
         "aliases": [],
     },
     # External Mimic3 model metadata source:
@@ -988,8 +931,7 @@ EXTRA_TTS_VOICES = {
     },
     # Self-hosted: willwade has no uig export, so this is exported from the
     # facebook/mms-tts-uig-script_arabic torch checkpoint by
-    # translator-rs/scripts/export_mms_onnx.py and converted to int8 MNN. The
-    # runtime is MNN-only, so no .onnx is published and no migration applies.
+    # translator-rs/scripts/export_mms_onnx.py and converted to int8 MNN.
     "ug_CN-standard-mms": {
         "engine": "mms",
         "key": "ug_CN-standard-mms",
@@ -1043,15 +985,6 @@ for _gl_voice in ["brais", "iago", "icia", "paulo"]:
         "aliases": [],
     }
 
-KOKORO_SHARED_FILES = {
-    "kokoro-v1.0.int8.onnx": {
-        "size_bytes": 92361271,
-        "url": f"{KOKORO_BASE_URL}/kokoro-v1.0.int8.onnx",
-    },
-}
-
-# The previous model stays listed at lower priority so installs that already have
-# it keep working; fresh installs and the TTS upgrade fetch the current one.
 KOKORO_MNN_SHARED_FILES = [
     {
         "name": "kokoro.mnn",
@@ -1067,28 +1000,7 @@ KOKORO_MNN_SHARED_FILES = [
         "url": f"{TTS_BASE_URL}/{TTS_VERSION}/kokoro_mnn/v2/kokoro.mnn.weight",
         "priority": 1,
     },
-    {
-        "name": "kokoro.mnn",
-        "install_path": "bin/kokoro_mnn/kokoro.mnn",
-        "size_bytes": 1028464,
-        "url": f"{TTS_BASE_URL}/{TTS_VERSION}/kokoro_mnn/kokoro.mnn",
-        "priority": 0,
-    },
-    {
-        "name": "kokoro.mnn.weight",
-        "install_path": "bin/kokoro_mnn/kokoro.mnn.weight",
-        "size_bytes": 86949555,
-        "url": f"{TTS_BASE_URL}/{TTS_VERSION}/kokoro_mnn/kokoro.mnn.weight",
-        "priority": 0,
-    },
 ]
-
-KOKORO_VOICES_FILES = {
-    "voices-v1.0.bin": {
-        "size_bytes": 28214398,
-        "url": f"{KOKORO_BASE_URL}/voices-v1.0.bin",
-    },
-}
 
 # Each language pack ships every voice trained on its language that upstream
 # grades C- or better, bundled into one fp16 file. Korean has no Kokoro voices of
@@ -1123,10 +1035,6 @@ KOKORO_MNN_LANGUAGES = [
     ("pt_BR", "pt", "BR", "Português", "Portuguese", "Brazil", "pf_dora", "pt_BR"),
 ]
 
-# The previous catalog's ja and ko installs read their voice from the all-voices file.
-KOKORO_MNN_LEGACY_LOCALES = {"ja_JP", "ko_KR"}
-
-
 def kokoro_mnn_voices() -> dict:
     voices = {}
     for locale, family, region, native, english, country, default_voice, voice_set in KOKORO_MNN_LANGUAGES:
@@ -1142,8 +1050,6 @@ def kokoro_mnn_voices() -> dict:
             "size_bytes": KOKORO_MNN_VOICE_SETS[voice_set]["size_bytes"],
             "url": f"{TTS_BASE_URL}/{TTS_VERSION}/{set_path}",
         }
-        if locale in KOKORO_MNN_LEGACY_LOCALES:
-            file_info["replaces"] = [KOKORO_LEGACY_VOICES_INSTALL_PATH]
         voices[key] = {
             "engine": "kokoro_mnn",
             "shared_pack": KOKORO_MNN_SHARED_PACK_ID,
@@ -1320,48 +1226,7 @@ def build_espeak_support_packs(
 
 
 def build_shared_tts_support_packs(catalog: dict, voices: dict) -> None:
-    needs_kokoro = any(voice.get("shared_pack") == KOKORO_SHARED_PACK_ID for voice in voices.values())
-    needs_kokoro_mnn = any(voice.get("shared_pack") == KOKORO_MNN_SHARED_PACK_ID for voice in voices.values())
-
-    # kokoro_mnn voice packs carry their own voice file; only the deprecated ONNX
-    # engine still reads every voice from the shared file.
-    if needs_kokoro:
-        catalog["packs"][KOKORO_VOICES_PACK_ID] = {
-            "feature": "support",
-            "kind": "tts-kokoro-voices",
-            "files": [
-                {
-                    "name": filename,
-                    "sizeBytes": file_info["size_bytes"],
-                    "installPath": f"bin/kokoro/{filename}",
-                    "url": file_info["url"],
-                    "role": tts_file_role(filename),
-                    "priority": 0,
-                }
-                for filename, file_info in KOKORO_VOICES_FILES.items()
-            ],
-            "dependsOn": [],
-        }
-
-    if needs_kokoro:
-        catalog["packs"][KOKORO_SHARED_PACK_ID] = {
-            "feature": "support",
-            "kind": "tts-kokoro-core",
-            "files": [
-                {
-                    "name": filename,
-                    "sizeBytes": file_info["size_bytes"],
-                    "installPath": f"bin/kokoro/{filename}",
-                    "url": file_info["url"],
-                    "role": tts_file_role(filename),
-                    "priority": 0,
-                }
-                for filename, file_info in KOKORO_SHARED_FILES.items()
-            ],
-            "dependsOn": [KOKORO_VOICES_PACK_ID],
-        }
-
-    if needs_kokoro_mnn:
+    if any(voice.get("shared_pack") == KOKORO_MNN_SHARED_PACK_ID for voice in voices.values()):
         catalog["packs"][KOKORO_MNN_SHARED_PACK_ID] = {
             "feature": "support",
             "kind": "tts-kokoro-mnn-core",
@@ -1403,7 +1268,7 @@ def build_cotovia_lexicon_packs(catalog: dict, voices: dict) -> None:
 
 
 def engine_supports_espeak(engine: str) -> bool:
-    return engine in {"piper", "mimic3", "kokoro", "kokoro_mnn"}
+    return engine in {"piper", "mimic3", "kokoro_mnn"}
 
 
 def speaker_names(speaker_id_map: dict[str, int]) -> list[str]:
@@ -1494,7 +1359,6 @@ def merge_tts(
                         "url": file_info.get("url") or f"{piper_base_url.rstrip('/')}/{source_path}",
                         "role": tts_file_role(filename),
                         "priority": file_info.get("priority", 0),
-                        **({"replaces": file_info["replaces"]} if "replaces" in file_info else {}),
                     }
                 )
 

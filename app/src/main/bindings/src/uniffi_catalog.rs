@@ -1,15 +1,6 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-/// Master toggle for per-frame outer timing logs emitted to logcat
-/// target `planar_timing` from the JNI per-frame fast path. Pair with
-/// `translator::planar_tracker::PER_FRAME_TIMING_LOG` (separate
-/// crate) to silence the corresponding `guided: ...` / `brute: ...`
-/// lines.
-#[allow(dead_code)]
-#[cfg(feature = "planar-tracker")]
-pub(crate) const PER_FRAME_TIMING_LOG: bool = false;
-
 use thiserror::Error;
 use translator::{
     CatalogSnapshot, Feature, FsPackInstallChecker, TranslatorError, TranslatorErrorKind,
@@ -179,56 +170,6 @@ impl From<translator::catalog::AssetFileV2> for CatalogFileRecord {
     }
 }
 
-/// One on-device ONNX→MNN migration step. Paths are relative to the catalog's
-/// `base_dir` (the same one passed to `CatalogHandle.open`). When `needs_convert`
-/// is false the `.mnn` already exists and only the stray `.onnx` needs dropping.
-/// The actual conversion runs in the separate converter native lib; deletion +
-/// snapshot refresh go through `discard_migration`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct MigrationJobRecord {
-    pub onnx_path: String,
-    pub mnn_path: String,
-    pub quant_bits: i32,
-    pub onnx_bytes: u64,
-    pub mnn_bytes: u64,
-    pub feature: String,
-    pub needs_convert: bool,
-}
-
-impl From<translator::catalog::MigrationJob> for MigrationJobRecord {
-    fn from(job: translator::catalog::MigrationJob) -> Self {
-        Self {
-            onnx_path: job.entry.onnx,
-            mnn_path: job.entry.mnn,
-            quant_bits: job.entry.quant_bits,
-            onnx_bytes: job.entry.onnx_bytes,
-            mnn_bytes: job.entry.mnn_bytes,
-            feature: job.entry.feature,
-            needs_convert: matches!(job.action, translator::catalog::MigrationAction::Convert),
-        }
-    }
-}
-
-impl From<MigrationJobRecord> for translator::catalog::MigrationJob {
-    fn from(record: MigrationJobRecord) -> Self {
-        translator::catalog::MigrationJob {
-            entry: translator::catalog::MigrationEntry {
-                onnx: record.onnx_path,
-                mnn: record.mnn_path,
-                quant_bits: record.quant_bits,
-                onnx_bytes: record.onnx_bytes,
-                mnn_bytes: record.mnn_bytes,
-                feature: record.feature,
-            },
-            action: if record.needs_convert {
-                translator::catalog::MigrationAction::Convert
-            } else {
-                translator::catalog::MigrationAction::CleanupOnly
-            },
-        }
-    }
-}
-
 #[cfg(feature = "dictionary")]
 fn map_dictionary_word(word: translator::tarkka::WordWithTaggedEntries) -> DictionaryWordRecord {
     DictionaryWordRecord {
@@ -261,73 +202,72 @@ fn map_dictionary_word(word: translator::tarkka::WordWithTaggedEntries) -> Dicti
 }
 
 
-/// Rasterize the translated overlay onto `prepared`. Returns the new RGBA
-/// buffer (same dimensions as `prepared.width` x `prepared.height`).
-///
-/// `language` is a BCP-47 hint for font selection (CJK regional variants);
-/// `min_font_size_px` floors the fit-loop's shrink (caller should pass the
-/// equivalent of the old Kotlin `minTextSize`, typically 8.0).
-#[cfg(feature = "image-render")]
-#[uniffi::export]
-fn render_translated_overlay(
-    prepared: translator::PreparedImageOverlay,
-    language: String,
-    min_font_size_px: f32,
-) -> Result<translator::image_render::RenderedOverlay, CatalogError> {
-    use translator::image_render::{RenderOptions, render_overlay};
-    let opts = RenderOptions {
-        language,
-        min_font_size_px,
-    };
-    let provider = crate::android_font_provider::AndroidFontProvider;
-    render_overlay(&prepared, &provider, &opts).map_err(|e| CatalogError::Other {
-        reason: e.to_string(),
-    })
-}
-
 #[derive(uniffi::Record)]
 pub struct RetranslateResult {
     pub plan: translator::PreparedImageOverlay,
     pub words: Vec<translator::ocr::PositionedWord>,
 }
 
-/// Owns a copy of a still image's pixels rust-side so detection, OCR, and overlay rendering
-/// run as separate FFI calls without re-marshalling the (multi-MB) image between them. The
-/// source pixels are read-only after construction; `render_into` composes the translated
-/// overlay into a *caller-provided* buffer, leaving the source intact (re-renderable).
-#[derive(uniffi::Object)]
-pub struct OcrImage {
-    source: Vec<u8>,
-    width: u32,
-    height: u32,
-    // Display-orient RGB + detector downscale, built once and shared by `detect` + `ocr` so the
-    // staged pass doesn't rebuild it (`None` until the first detect/ocr).
+// Only the erased background survives recognition. Keep contours and detector images
+// native between the two stages so the UI only receives the boxes it draws.
+enum OcrPixels {
+    Source(Vec<u8>),
     #[cfg(feature = "ppocr")]
-    still: std::sync::Mutex<Option<Arc<translator::live_frame::StillImage>>>,
-    // Erased background produced by `ocr`, kept rust-side so `render_into` draws onto it
-    // without the erased image crossing the FFI boundary.
-    erased: std::sync::Mutex<Option<Vec<u8>>>,
+    Detected {
+        source: Vec<u8>,
+        still: translator::live_frame::StillImage,
+        boxes: Vec<translator::DetectedTextBox>,
+    },
+    Erased(Vec<u8>),
 }
 
+#[derive(uniffi::Object)]
+pub struct OcrImage {
+    width: u32,
+    height: u32,
+    pixels: std::sync::Mutex<OcrPixels>,
+}
+
+#[cfg(feature = "image-render")]
 impl OcrImage {
-    #[cfg(feature = "ppocr")]
-    fn ensure_still(
+    fn render(
         &self,
-        catalog: &CatalogHandle,
-        max_image_size: u32,
-    ) -> Result<Arc<translator::live_frame::StillImage>, CatalogError> {
-        let mut guard = self.still.lock().expect("ocr image still lock");
-        if let Some(still) = guard.as_ref() {
-            return Ok(still.clone());
+        plan: &mut translator::PreparedImageOverlay,
+        language: String,
+        min_font_size_px: f32,
+        dst_addr: u64,
+    ) -> Result<Vec<translator::ocr::PositionedWord>, CatalogError> {
+        use translator::image_render::{RenderOptions, render_overlay};
+
+        if dst_addr == 0 || (plan.width, plan.height) != (self.width, self.height) {
+            return Err(CatalogError::Other {
+                reason: "Invalid overlay destination".into(),
+            });
         }
-        let still = Arc::new(
-            catalog
-                .session
-                .build_still_image(&self.source, self.width, self.height, max_image_size)
-                .map_err(CatalogError::from)?,
-        );
-        *guard = Some(still.clone());
-        Ok(still)
+        let mut pixels = self.pixels.lock().expect("ocr pixels lock");
+        let OcrPixels::Erased(background) = &mut *pixels else {
+            return Err(CatalogError::Other {
+                reason: "Render requires completed OCR".into(),
+            });
+        };
+        let opts = RenderOptions {
+            language,
+            min_font_size_px,
+        };
+        let provider = crate::android_font_provider::AndroidFontProvider;
+        // The renderer copies its canvas once. Lend it the cached input and restore
+        // the metadata-only plan before propagating any render error.
+        std::mem::swap(&mut plan.rgba_bytes, background);
+        let result = render_overlay(plan, &provider, &opts);
+        std::mem::swap(&mut plan.rgba_bytes, background);
+        let rendered = result.map_err(|e| CatalogError::Other {
+            reason: e.to_string(),
+        })?;
+        let len = self.width as usize * self.height as usize * 4;
+        // SAFETY: Kotlin holds a locked ARGB_8888 bitmap matching the plan dimensions.
+        let dst = unsafe { std::slice::from_raw_parts_mut(dst_addr as *mut u8, len) };
+        dst.copy_from_slice(&rendered.rgba_bytes);
+        Ok(rendered.translated_words)
     }
 }
 
@@ -340,12 +280,9 @@ impl OcrImage {
         let len = (width as usize) * (height as usize) * 4;
         let source = unsafe { std::slice::from_raw_parts(pixels_addr as *const u8, len) }.to_vec();
         Arc::new(OcrImage {
-            source,
             width,
             height,
-            #[cfg(feature = "ppocr")]
-            still: std::sync::Mutex::new(None),
-            erased: std::sync::Mutex::new(None),
+            pixels: std::sync::Mutex::new(OcrPixels::Source(source)),
         })
     }
 
@@ -354,12 +291,29 @@ impl OcrImage {
         &self,
         catalog: Arc<CatalogHandle>,
         max_image_size: u32,
-    ) -> Result<Vec<translator::DetectedTextBox>, CatalogError> {
-        let still = self.ensure_still(&catalog, max_image_size)?;
-        catalog
+    ) -> Result<Vec<translator::ocr::OrientedRect>, CatalogError> {
+        let mut pixels = self.pixels.lock().expect("ocr pixels lock");
+        let OcrPixels::Source(source) = &mut *pixels else {
+            return Err(CatalogError::Other {
+                reason: "Image already detected".into(),
+            });
+        };
+        let still = catalog
+            .session
+            .build_still_image(source, self.width, self.height, max_image_size)
+            .map_err(CatalogError::from)?;
+        let boxes = catalog
             .session
             .detect_boxes_from_still(&still, self.width, self.height)
-            .map_err(CatalogError::from)
+            .map_err(CatalogError::from)?;
+        let regions = boxes.iter().map(|b| b.oriented_box).collect();
+        let source = std::mem::take(source);
+        *pixels = OcrPixels::Detected {
+            source,
+            still,
+            boxes,
+        };
+        Ok(regions)
     }
 
     #[cfg(feature = "ppocr")]
@@ -367,23 +321,31 @@ impl OcrImage {
     fn ocr(
         &self,
         catalog: Arc<CatalogHandle>,
-        max_image_size: u32,
         source_selection: translator::OcrSourceSelection,
         target_code: String,
         min_confidence: u32,
         reading_order: Option<translator::ReadingOrder>,
         background_mode: translator::BackgroundMode,
-        detection: Option<Vec<translator::DetectedTextBox>>,
-        request: Arc<HyRequest>,
+        request: Arc<VoxRequest>,
     ) -> Result<translator::RecognizedImageOverlay, CatalogError> {
-        let still = self.ensure_still(&catalog, max_image_size)?;
         request.ensure_active()?;
+        let mut pixels = self.pixels.lock().expect("ocr pixels lock");
+        let OcrPixels::Detected {
+            source,
+            still,
+            boxes,
+        } = &mut *pixels
+        else {
+            return Err(CatalogError::Other {
+                reason: "OCR requires detected text".into(),
+            });
+        };
         let mut recognized = translator::bergamot::with_image_request(request.cancelled.clone(), || {
             catalog
                 .session
                 .translate_from_still(
-                    &still,
-                    &self.source,
+                    still,
+                    source,
                     self.width,
                     self.height,
                     source_selection,
@@ -391,14 +353,12 @@ impl OcrImage {
                     min_confidence,
                     reading_order,
                     background_mode,
-                    detection,
+                    Some(std::mem::take(boxes)),
                 )
                 .map_err(CatalogError::from)
         })?;
         request.ensure_active()?;
-        // Stash the erased background (move, no clone) and hand back metadata only.
-        *self.erased.lock().expect("ocr image erased lock") =
-            Some(std::mem::take(&mut recognized.overlay.rgba_bytes));
+        *pixels = OcrPixels::Erased(std::mem::take(&mut recognized.overlay.rgba_bytes));
         Ok(recognized)
     }
 
@@ -410,31 +370,8 @@ impl OcrImage {
         min_font_size_px: f32,
         dst_addr: u64,
     ) -> Result<Vec<translator::ocr::PositionedWord>, CatalogError> {
-        use translator::image_render::{RenderOptions, render_overlay};
-        let erased = self
-            .erased
-            .lock()
-            .expect("ocr image erased lock")
-            .clone()
-            .ok_or_else(|| CatalogError::Other {
-                reason: "render_into called before ocr".to_string(),
-            })?;
-        let mut prepared = plan;
-        prepared.rgba_bytes = erased;
-        let opts = RenderOptions {
-            language,
-            min_font_size_px,
-        };
-        let provider = crate::android_font_provider::AndroidFontProvider;
-        let rendered = render_overlay(&prepared, &provider, &opts).map_err(|e| {
-            CatalogError::Other {
-                reason: e.to_string(),
-            }
-        })?;
-        let len = (self.width as usize) * (self.height as usize) * 4;
-        let dst = unsafe { std::slice::from_raw_parts_mut(dst_addr as *mut u8, len) };
-        dst.copy_from_slice(&rendered.rgba_bytes);
-        Ok(rendered.translated_words)
+        let mut plan = plan;
+        self.render(&mut plan, language, min_font_size_px, dst_addr)
     }
 
     /// Re-translate the cached OCR result to a new language and compose it into `dst`, reusing
@@ -448,9 +385,8 @@ impl OcrImage {
         target_code: String,
         min_font_size_px: f32,
         dst_addr: u64,
-        request: Arc<HyRequest>,
+        request: Arc<VoxRequest>,
     ) -> Result<RetranslateResult, CatalogError> {
-        use translator::image_render::{RenderOptions, render_overlay};
         request.ensure_active()?;
         let mut retranslated = translator::bergamot::with_image_request(request.cancelled.clone(), || {
             catalog
@@ -458,34 +394,11 @@ impl OcrImage {
                 .retranslate_prepared_overlay(plan, &source_code, &target_code)
                 .map_err(CatalogError::from)
         })?;
-        // The translator only uses block metadata. Delay the full background
-        // copy until we know the request still needs to render.
         request.ensure_active()?;
-        retranslated.rgba_bytes = self
-            .erased
-            .lock()
-            .expect("ocr image erased lock")
-            .clone()
-            .ok_or_else(|| CatalogError::Other {
-                reason: "retranslate_into called before ocr".to_string(),
-            })?;
-        let opts = RenderOptions {
-            language: target_code,
-            min_font_size_px,
-        };
-        let provider = crate::android_font_provider::AndroidFontProvider;
-        let rendered = render_overlay(&retranslated, &provider, &opts).map_err(|e| {
-            CatalogError::Other {
-                reason: e.to_string(),
-            }
-        })?;
-        let len = (self.width as usize) * (self.height as usize) * 4;
-        let dst = unsafe { std::slice::from_raw_parts_mut(dst_addr as *mut u8, len) };
-        dst.copy_from_slice(&rendered.rgba_bytes);
-        retranslated.rgba_bytes = Vec::new();
+        let words = self.render(&mut retranslated, target_code, min_font_size_px, dst_addr)?;
         Ok(RetranslateResult {
             plan: retranslated,
-            words: rendered.translated_words,
+            words,
         })
     }
 }
@@ -621,18 +534,6 @@ impl CatalogHandle {
         self.snapshot().base_dir.clone()
     }
 
-    fn format_version(&self) -> i32 {
-        self.snapshot().catalog.format_version
-    }
-
-    fn generated_at(&self) -> i64 {
-        self.snapshot().catalog.generated_at
-    }
-
-    fn dictionary_version(&self) -> i32 {
-        self.snapshot().catalog.dictionary_version
-    }
-
     fn language_rows(&self) -> Vec<translator::LanguageAvailabilityRow> {
         language_rows_in_snapshot(&self.snapshot())
     }
@@ -650,28 +551,6 @@ impl CatalogHandle {
             .into_iter()
             .map(Into::into)
             .collect()
-    }
-
-    /// ONNX→MNN conversions needed to migrate this install to the MNN-only
-    /// runtime (only entries whose `.onnx` is present on disk). The caller runs
-    /// the `needs_convert` jobs through the converter native lib, then passes the
-    /// finished jobs (plus any cleanup-only / discarded ones) to
-    /// `discard_migration` to drop the `.onnx` and refresh.
-    fn plan_migration(&self) -> Vec<MigrationJobRecord> {
-        self.session
-            .plan_migration()
-            .into_iter()
-            .map(Into::into)
-            .collect()
-    }
-
-    /// Delete the source `.onnx` of each job and refresh the catalog snapshot.
-    /// Use after a successful conversion, for cleanup-only jobs, or when the user
-    /// opts to drop models instead of migrating them.
-    fn discard_migration(&self, jobs: Vec<MigrationJobRecord>) {
-        let jobs: Vec<translator::catalog::MigrationJob> =
-            jobs.into_iter().map(Into::into).collect();
-        self.session.discard_migration(&jobs);
     }
 
     fn lookup_dictionary(
@@ -750,21 +629,6 @@ impl CatalogHandle {
         translator::plan_ocr_engine_upgrades(&self.snapshot(), &language_codes, &engine)
     }
 
-    fn plan_translation_upgrades(&self, language_codes: Vec<String>) -> translator::DownloadPlan {
-        let language_codes = language_codes
-            .into_iter()
-            .map(translator::LanguageCode::from)
-            .collect::<Vec<_>>();
-        translator::plan_translation_upgrades(&self.snapshot(), &language_codes)
-    }
-
-    fn translation_upgrade_language_codes(&self) -> Vec<String> {
-        translator::translation_upgrade_language_codes(&self.snapshot())
-            .into_iter()
-            .map(|language_code| language_code.code)
-            .collect()
-    }
-
     fn plan_tts_upgrades(&self, language_codes: Vec<String>) -> translator::DownloadPlan {
         let language_codes = language_codes
             .into_iter()
@@ -814,20 +678,6 @@ impl CatalogHandle {
         )
     }
 
-    fn can_swap_languages(&self, from_code: String, to_code: String) -> bool {
-        self.snapshot().catalog.can_swap_languages(
-            &translator::LanguageCode::from(from_code),
-            &translator::LanguageCode::from(to_code),
-        )
-    }
-
-    fn can_translate(&self, from_code: String, to_code: String) -> bool {
-        self.snapshot().can_translate(
-            &translator::LanguageCode::from(from_code),
-            &translator::LanguageCode::from(to_code),
-        )
-    }
-
     fn warm_translation_models(&self, from_code: String, to_code: String) -> bool {
         self.session.warm(&from_code, &to_code).is_ok()
     }
@@ -837,10 +687,12 @@ impl CatalogHandle {
         from_code: String,
         to_code: String,
         text: String,
+        request: Arc<VoxRequest>,
     ) -> Result<String, CatalogError> {
-        self.session
-            .translate_text(&from_code, &to_code, &text)
-            .map_err(CatalogError::from)
+        request.ensure_active()?;
+        translator::bergamot::with_cancel(request.cancelled.clone(), || {
+            self.session.translate_text(&from_code, &to_code, &text).map_err(CatalogError::from)
+        })
     }
 
     fn translate_html_fragments(
@@ -852,31 +704,6 @@ impl CatalogHandle {
         self.session
             .translate_html_fragments(&from_code, &to_code, &fragments)
             .map_err(CatalogError::from)
-    }
-
-    fn translate_text_with_alternatives(
-        &self,
-        from_code: String,
-        to_code: String,
-        text: String,
-        request: Arc<HyRequest>,
-    ) -> Result<translator::TranslationWithAlternatives, CatalogError> {
-        translator::bergamot::with_cancel(request.cancelled.clone(), || self.session
-            .translate_text_with_alternatives(&from_code, &to_code, &text)
-            .map_err(CatalogError::from))
-    }
-
-    fn steer(
-        &self,
-        from_code: String,
-        to_code: String,
-        source: String,
-        forced_prefix: String,
-        request: Arc<HyRequest>,
-    ) -> Result<translator::TranslationWithAlternatives, CatalogError> {
-        translator::bergamot::with_cancel(request.cancelled.clone(), || self.session
-            .steer(&from_code, &to_code, &source, &forced_prefix)
-            .map_err(CatalogError::from))
     }
 
     fn translate_mixed_texts(
@@ -898,94 +725,6 @@ impl CatalogHandle {
                 &available,
             )
             .unwrap_or_else(|_| translator::MixedTextTranslationResult::default())
-    }
-
-    fn translate_image_plan(
-        &self,
-        rgba_bytes: Vec<u8>,
-        width: u32,
-        height: u32,
-        max_image_size: u32,
-        source_selection: translator::OcrSourceSelection,
-        target_code: String,
-        min_confidence: u32,
-        reading_order: Option<translator::ReadingOrder>,
-        background_mode: translator::BackgroundMode,
-        detection: Option<Vec<translator::DetectedTextBox>>,
-    ) -> Result<translator::RecognizedImageOverlay, CatalogError> {
-        #[cfg(feature = "ppocr")]
-        {
-            return self
-                .session
-                .translate_image_rgba(
-                    &rgba_bytes,
-                    width,
-                    height,
-                    max_image_size,
-                    source_selection,
-                    &target_code,
-                    min_confidence,
-                    reading_order,
-                    background_mode,
-                    detection,
-                )
-                .map_err(CatalogError::from);
-        }
-        #[cfg(not(feature = "ppocr"))]
-        {
-            let _ = (
-                rgba_bytes,
-                width,
-                height,
-                max_image_size,
-                source_selection,
-                target_code,
-                min_confidence,
-                reading_order,
-                background_mode,
-                detection,
-            );
-            Err(CatalogError::Other {
-                reason: "OCR feature disabled".to_string(),
-            })
-        }
-    }
-
-    fn detect_image_boxes(
-        &self,
-        rgba_bytes: Vec<u8>,
-        width: u32,
-        height: u32,
-        max_image_size: u32,
-    ) -> Result<Vec<translator::DetectedTextBox>, CatalogError> {
-        #[cfg(feature = "ppocr")]
-        {
-            return self
-                .session
-                .detect_image_boxes(&rgba_bytes, width, height, max_image_size)
-                .map_err(CatalogError::from);
-        }
-        #[cfg(not(feature = "ppocr"))]
-        {
-            let _ = (rgba_bytes, width, height, max_image_size);
-            Err(CatalogError::Other {
-                reason: "OCR feature disabled".to_string(),
-            })
-        }
-    }
-
-    fn retranslate_image_plan(
-        &self,
-        prepared: translator::PreparedImageOverlay,
-        source_code: String,
-        target_code: String,
-        request: Arc<HyRequest>,
-    ) -> Result<translator::PreparedImageOverlay, CatalogError> {
-        translator::bergamot::with_image_request(request.cancelled.clone(), || {
-            self.session
-                .retranslate_prepared_overlay(prepared, &source_code, &target_code)
-                .map_err(CatalogError::from)
-        })
     }
 
     /// Request cancellation of an in-flight `translate_document_path*` call.
@@ -1285,165 +1024,7 @@ impl CatalogHandle {
     }
 }
 
-// =========================================================================
-// Planar-surface OCR pipeline (uniffi wrapper).
-//
-// All the orchestration logic — tracker step, smoothed-H, composite,
-// async acquire/refresh dispatch — lives in
-// `translator::live_tracker_pipeline::LiveTrackerPipeline`. This
-// uniffi `LivePlanarTracker` is a thin shim that holds an `Arc` to it
-// + forwards a handful of uniffi-facing methods (set config, reset,
-// telemetry getter). The hot per-frame entry is the JNI extern fn
-// `Java_..._LivePipelineJni_processFrameGl`, which dereferences the
-// raw address from `raw_address_for_jni`, GPU-renders canonical luma
-// from the camera's external-OES texture into a fresh `LiveFrame`,
-// runs `LiveTrackerPipeline::process_frame` with an
-// `ExternalPresentTarget`, and on acquire reads back full-res RGBA
-// from the same texture.
-// =========================================================================
-
-#[cfg(feature = "planar-tracker")]
-#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanarTrackerState {
-    Idle,
-    Acquiring,
-    Locked,
-    Lost,
-}
-
-#[cfg(feature = "planar-tracker")]
-impl From<translator::live_tracker_pipeline::PlanarTrackerState> for PlanarTrackerState {
-    fn from(s: translator::live_tracker_pipeline::PlanarTrackerState) -> Self {
-        use translator::live_tracker_pipeline::PlanarTrackerState as S;
-        match s {
-            S::Idle => Self::Idle,
-            S::Acquiring => Self::Acquiring,
-            S::Locked => Self::Locked,
-            S::Lost => Self::Lost,
-        }
-    }
-}
-
-#[cfg(feature = "planar-tracker")]
-#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PipelineTargetMode {
-    /// Normal operation: tracker step + composite + async acquire/refresh.
-    Active,
-    /// Suppress: every frame bumps generation + clears engine + smoothed H.
-    /// Used during camera AF scans so any in-flight acquire bails at its
-    /// next gen-check and the stable-window restarts on every frame.
-    Suppressed,
-}
-
-#[cfg(feature = "planar-tracker")]
-impl From<PipelineTargetMode> for translator::live_tracker_pipeline::TargetMode {
-    fn from(m: PipelineTargetMode) -> Self {
-        match m {
-            PipelineTargetMode::Active => Self::Active,
-            PipelineTargetMode::Suppressed => Self::Suppressed,
-        }
-    }
-}
-
-/// Surfaced to Kotlin for the on-screen debug tracker pill. Drained
-/// from the pipeline (take-and-clear) on each poll, so a subsequent
-/// poll without a new acquire returns `None`.
-#[cfg(feature = "planar-tracker")]
-#[derive(uniffi::Record, Clone, Debug)]
-pub struct AcquireTelemetryRecord {
-    pub anchor_id: u64,
-    pub detected_count: u32,
-    pub rec_ok_count: u32,
-    pub rec_empty_count: u32,
-    pub cache_hits: u32,
-    pub rec_called_count: u32,
-    pub total_ms: f64,
-    pub canceled: bool,
-    pub error: Option<String>,
-    pub is_refresh: bool,
-}
-
-#[cfg(feature = "planar-tracker")]
-impl From<translator::live_tracker_pipeline::AcquireTelemetry> for AcquireTelemetryRecord {
-    fn from(t: translator::live_tracker_pipeline::AcquireTelemetry) -> Self {
-        AcquireTelemetryRecord {
-            anchor_id: t.anchor_id,
-            detected_count: t.detected_count,
-            rec_ok_count: t.rec_ok_count,
-            rec_empty_count: t.rec_empty_count,
-            cache_hits: t.cache_hits,
-            rec_called_count: t.rec_called_count,
-            total_ms: t.total_ms,
-            canceled: t.canceled,
-            error: t.error,
-            is_refresh: t.is_refresh,
-        }
-    }
-}
-
-#[cfg(feature = "planar-tracker")]
-#[derive(uniffi::Object)]
-pub struct LivePlanarTracker {
-    pub(crate) pipeline: Arc<translator::live_tracker_pipeline::LiveTrackerPipeline>,
-}
-
-#[cfg(feature = "planar-tracker")]
-#[uniffi::export]
-impl LivePlanarTracker {
-    #[uniffi::constructor]
-    fn new(catalog: Arc<CatalogHandle>) -> Arc<Self> {
-        let session = catalog.session_arc();
-        let provider: Arc<dyn translator::font_provider::FontProvider + Send + Sync> =
-            Arc::new(crate::android_font_provider::AndroidFontProvider);
-        Arc::new(Self {
-            pipeline: translator::live_tracker_pipeline::LiveTrackerPipeline::new(
-                session, provider,
-            ),
-        })
-    }
-
-    /// Address of the underlying pipeline on the Rust heap. Used by
-    /// the JNI per-frame fast path to cast back to
-    /// `&LiveTrackerPipeline` without a uniffi marshalling hop.
-    fn raw_address_for_jni(&self) -> u64 {
-        Arc::as_ptr(&self.pipeline) as u64
-    }
-
-    fn set_languages(&self, from_code: String, to_code: String, is_auto_source: bool) {
-        self.pipeline
-            .set_languages(&from_code, &to_code, is_auto_source);
-    }
-
-    fn set_target_mode(&self, mode: PipelineTargetMode) {
-        self.pipeline.set_target_mode(mode.into());
-    }
-
-    /// Bump generation, clear engine + smoothed H + session state.
-    /// Tap-to-focus / language change / session teardown call this.
-    fn reset(&self) {
-        self.pipeline.reset();
-    }
-
-    /// Drop all resident overlay items without resetting the tracker
-    /// engine. The compositor will draw camera-only frames after this
-    /// until a fresh acquire completes.
-    fn clear_overlay(&self) {
-        self.pipeline.clear_overlay();
-    }
-
-    /// Pull (and clear) the most recent async-job telemetry. Returns
-    /// `None` when no new acquire/refresh has finished since the last
-    /// poll. Used by Kotlin to update the debug status pill.
-    fn last_acquire_telemetry(&self) -> Option<AcquireTelemetryRecord> {
-        self.pipeline.last_acquire_telemetry().map(Into::into)
-    }
-}
-
-/// No-tracker screen-translate pipeline (flat fronto-parallel capture →
-/// identity placement). Thin uniffi shim over
-/// `translator::live_screen::LiveScreenPipeline`, mirroring
-/// [`LivePlanarTracker`]: the per-frame fast path grabs the raw address from
-/// `raw_address_for_jni` and calls `processScreenFrameGl`.
+/// Screen translation shares the native pipeline with the GL thread via raw_address_for_jni.
 #[cfg(feature = "planar-tracker")]
 #[derive(uniffi::Object)]
 pub struct LiveScreenTracker {
@@ -1470,10 +1051,6 @@ impl LiveScreenTracker {
     fn set_languages(&self, from_code: String, to_code: String, is_auto_source: bool) {
         self.pipeline
             .set_languages(&from_code, &to_code, is_auto_source);
-    }
-
-    fn reset(&self) {
-        self.pipeline.reset();
     }
 
     fn clear_overlay(&self) {
@@ -1518,11 +1095,11 @@ impl CatalogHandle {
 
 /// Per-call cancellation; a new keystroke must never abort a document or HTTP request.
 #[derive(uniffi::Object, Default)]
-pub struct HyRequest {
+pub struct VoxRequest {
     cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
-impl HyRequest {
+impl VoxRequest {
     fn ensure_active(&self) -> Result<(), CatalogError> {
         if self.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(CatalogError::Cancelled);
@@ -1532,7 +1109,7 @@ impl HyRequest {
 }
 
 #[uniffi::export]
-impl HyRequest {
+impl VoxRequest {
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> { Arc::new(Self::default()) }
 

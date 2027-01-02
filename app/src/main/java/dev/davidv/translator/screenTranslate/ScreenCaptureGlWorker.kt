@@ -253,11 +253,6 @@ class ScreenCaptureGlWorker(
         teardownEgl()
         return
       }
-      LivePipelineJni.setRendererOverlayOnly(rendererPtr)
-      // Modal overlay opacity for the screen path. On-screen opacity is
-      // OVERLAY_ALPHA × window-alpha; 1.0 keeps pills as opaque as the window
-      // allows. Lower it for a more see-through overlay.
-      LivePipelineJni.setRendererOverlayAlpha(rendererPtr, OVERLAY_ALPHA)
       sourceTexId = GlEgl.createExternalOesTexture()
       if (sourceTexId == 0) {
         Log.e(TAG, "createExternalOesTexture failed")
@@ -547,10 +542,6 @@ class ScreenCaptureGlWorker(
 
   companion object {
     private const val TAG = "ScreenCaptureGlWorker"
-
-    /** Overlay opacity multiplier for the screen path (× the window alpha).
-     *  1.0 = as opaque as the window allows; lower for see-through. */
-    private const val OVERLAY_ALPHA = 1.0f
 
     /** Poll interval while a settle deadline is armed (the monitor wants ticks):
      *  the mirror stops emitting frames once motion stops, so we wake on a timer

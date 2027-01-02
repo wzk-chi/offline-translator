@@ -93,12 +93,7 @@ fun TranslationField(
   header: (@Composable () -> Unit)? = null,
   textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
   onDictionaryLookup: (String) -> Unit = {},
-  onAlternatives: ((Int, Int) -> Unit)? = null,
-  hasAlternatives: ((Int, Int) -> Boolean)? = null,
-  underlineRanges: List<IntRange> = emptyList(),
-  highlightRange: IntRange? = null,
-  tapMode: OutputTapMode = OutputTapMode.None,
-  onToggleAlternativesMode: (() -> Unit)? = null,
+  dictionaryMode: Boolean = false,
   onToggleDictionaryMode: (() -> Unit)? = null,
   dictionaryAvailable: Boolean = false,
   onDictionaryUnavailable: () -> Unit = {},
@@ -123,15 +118,14 @@ fun TranslationField(
   val context = LocalContext.current
 
   val actionModeCallback =
-    remember(onDictionaryLookup, onAlternatives, hasAlternatives) {
-      DictionaryActionModeCallback(context, onDictionaryLookup, onAlternatives, hasAlternatives)
+    remember(context, onDictionaryLookup) {
+      DictionaryActionModeCallback(context, onDictionaryLookup)
     }
 
   val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
-  val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f).toArgb()
   val fontSize = textStyle.fontSize.value
   val translationOutputDescription = stringResource(R.string.a11y_translation_output)
-  val tapToEdit = onTapToEdit.takeIf { tapMode == OutputTapMode.None }
+  val tapToEdit = onTapToEdit.takeIf { !dictionaryMode }
 
   TranslationCard(
     listeningPrompt = listeningPrompt,
@@ -173,36 +167,18 @@ fun TranslationField(
         }
 
         if (flippedHint == null) {
-          if (onToggleAlternativesMode != null && (text.source.isNotBlank() || text.alternatives.isNotEmpty())) {
-            ToolIconButton(
-              iconRes = R.drawable.alt_route,
-              contentDescription =
-                stringResource(
-                  if (text.alternatives.isEmpty()) {
-                    R.string.hy_alternative
-                  } else if (tapMode == OutputTapMode.Alternatives) {
-                    R.string.a11y_alternatives_mode_on
-                  } else {
-                    R.string.a11y_alternatives_mode_off
-                  },
-                ),
-              active = tapMode == OutputTapMode.Alternatives,
-              onClick = onToggleAlternativesMode,
-            )
-          }
-
           if (dictionaryAvailable) {
             ToolIconButton(
               iconRes = R.drawable.dictionary_book,
               contentDescription =
                 stringResource(
-                  if (tapMode == OutputTapMode.Dictionary) {
+                  if (dictionaryMode) {
                     R.string.a11y_dictionary_mode_on
                   } else {
                     R.string.a11y_dictionary_mode_off
                   },
                 ),
-              active = tapMode == OutputTapMode.Dictionary,
+              active = dictionaryMode,
               onClick = onToggleDictionaryMode ?: {},
             )
           } else {
@@ -248,7 +224,7 @@ fun TranslationField(
             AndroidView(
               modifier = Modifier.fillMaxWidth(),
               factory = { context ->
-                DottedUnderlineTextView(context).apply {
+                TranslationTextView(context).apply {
                   this.tag = "output_textview_tag"
                   this.contentDescription = context.getString(R.string.a11y_output_textview)
                   setTextIsSelectable(true)
@@ -260,12 +236,9 @@ fun TranslationField(
                 textView.editTapListener = tapToEdit
                 // Toggle selection off/on before re-applying the selection callback,
                 // since leaving the mode re-enables selection.
-                textView.wordTapMode = tapMode != OutputTapMode.None
+                textView.wordTapMode = dictionaryMode
                 textView.customSelectionActionModeCallback = actionModeCallback
                 textView.customInsertionActionModeCallback = actionModeCallback
-                textView.underlineRanges = underlineRanges
-                textView.wordHighlightColor = highlightColor
-                textView.highlightRange = highlightRange
                 actionModeCallback.setTextView(textView)
               },
             )

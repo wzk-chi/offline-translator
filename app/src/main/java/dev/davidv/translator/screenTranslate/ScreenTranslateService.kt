@@ -44,7 +44,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.IntentCompat
-import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.OverlayLanguageSelection
 import dev.davidv.translator.OverlayLanguageSide
 import dev.davidv.translator.R
@@ -189,7 +188,7 @@ class ScreenTranslateService : Service() {
       return START_NOT_STICKY
     }
 
-    val tracker = uniffi.bindings.LiveScreenTracker(catalog.planarHandle())
+    val tracker = uniffi.bindings.LiveScreenTracker(catalog.handle)
     screenTracker = tracker
     applySelection(requested)
 
@@ -212,7 +211,7 @@ class ScreenTranslateService : Service() {
     isAutoSource: Boolean,
   ): OverlayLanguageSelection? {
     val catalog = app.catalogRepository.catalog.value
-    val defaults = OverlayLanguageSelection.defaults(LanguageAvailabilityState.of(catalog), app.settingsManager.settings.value)
+    val defaults = OverlayLanguageSelection.defaults(catalog.availability, app.settingsManager.settings.value)
     // Target: the caller's choice (assistant selection) → app default → en.
     val target = targetCode?.let { catalog.languageByCode(it) } ?: defaults.target
     if (isAutoSource) {
@@ -507,7 +506,7 @@ class ScreenTranslateService : Service() {
     val mm = menuManager ?: return
     val current = checkNotNull(selection) { "picker opened before languages were configured" }
     val app = applicationContext as TranslatorApplication
-    val availability = LanguageAvailabilityState.of(app.catalogRepository.catalog.value)
+    val availability = app.catalogRepository.catalog.value.availability
     val langs = overlayPickerLanguages(availability.forPicker(app.settingsManager.settings.value.downloadedLanguagesOnly), app.languageMetadataManager.metadata.value, side)
     // Live screen translate never runs in auto-source mode, so no Auto option.
     mm.showLanguagePicker(side, current, langs, allowAuto = false) { chooseSelection(it) }

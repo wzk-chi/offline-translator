@@ -443,8 +443,6 @@ class OverlayUI(
     }, 3000)
   }
 
-  fun hasToolbar(): Boolean = toolbarView != null
-
   fun removeTranslationOverlays() {
     for (view in translationOverlays) {
       try {

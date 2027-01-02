@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uniffi.bindings.CatalogHandle
-import uniffi.bindings.MigrationJobRecord
 import uniffi.bindings.PackInstallation
 import java.io.File
 
@@ -64,17 +63,6 @@ class CatalogRepository private constructor(
       filePathManager: FilePathManager,
     ): CatalogIndex {
       val baseDir = filePathManager.currentBaseDir()
-      // Older catalog formats served under earlier filenames stay served for old
-      // app versions, but their on-disk copies are stale once this build moves to
-      // a newer one. Delete every superseded index_v*.json, keeping only the one
-      // this build reads.
-      val currentCatalogName = filePathManager.getCatalogFile().name
-      baseDir
-        .listFiles { file -> file.name.matches(Regex("index_v\\d+\\.json")) && file.name != currentCatalogName }
-        ?.forEach { it.delete() }
-      // The kokoro ONNX engine is gone (dropped from v5, unloadable under MNN). Its
-      // 92 MB core blob is no longer in any pack, so reclaim it directly here.
-      File(baseDir, "bin/kokoro/kokoro-v1.0.int8.onnx").delete()
       val bundledJson = context.assets.open(BUNDLED_INDEX_ASSET).bufferedReader().use { it.readText() }
       val diskJson =
         try {
@@ -114,8 +102,10 @@ class CatalogRepository private constructor(
     if (download != null) downloads.add(download)
   }
 
-  internal fun reuseInstalled(download: LanguageDownload) = publishAfter {
-    downloads.add(download)
+  internal fun reuseInstalled(download: LanguageDownload) {
+    synchronized(lock) {
+      if (downloads.add(download)) publish()
+    }
   }
 
   fun deleteFeatures(language: Language, features: Set<Feature>) = publishAfter {
@@ -147,12 +137,14 @@ class CatalogRepository private constructor(
     if ((packs - targets).isEmpty()) downloads.remove(LanguageDownload(language.code, Feature.TTS))
   }
 
-  fun discardMigration(jobs: List<MigrationJobRecord>) = publishAfter { handle.discardMigration(jobs) }
+  private fun publish() {
+    published.value = LanguageCatalog.of(handle, downloads)
+  }
 
   private inline fun publishAfter(change: () -> Unit) {
     synchronized(lock) {
       change()
-      published.value = LanguageCatalog.of(handle, downloads)
+      publish()
     }
   }
 }

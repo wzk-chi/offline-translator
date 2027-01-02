@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">Görseldeki metin tanınamadı</string>
     <string name="ocr_models_missing">Metin tanıma modelleri eksik. Onarmak için uygulamada Dilleri yönet\'i açın.</string>
     <string name="assistant_set_source_live">Canlı ekran çevirisini kullanmak için Ayarlar\'dan varsayılan bir kaynak dil belirle.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Konuşma modelleri güncelleniyor</string>
-    <string name="migration_accept_convert">Kabul et ve dönüştür</string>
-    <string name="migration_delete_all">Bunun yerine hepsini sil</string>
-    <string name="migration_converting">%2$d modelden %1$d. dönüştürülüyor</string>
-    <string name="migration_optimizing">Modeller iyileştiriliyor</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Yeni bir biçime dönüştürülecek %1$d seslendirme modelin var. Yaklaşık %2$d saniye sürecek. %3$.0f MB disk alanı kazanacaksın.</item>
-        <item quantity="other">Yeni bir biçime dönüştürülecek %1$d seslendirme modelin var. Yaklaşık %2$d saniye sürecek. %3$.0f MB disk alanı kazanacaksın.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Dosya çevriliyor</string>
     <string name="doc_notif_translated">Dosya çevrildi</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">Görselleri ya da EPUB, PDF ve TXT dosyalarını çevirmek için Belgeler sekmesini aç.</string>
     <string name="howto_dict_title">Sözlükte arama</string>
     <string name="howto_dict_body">Tanımını görmek için bir çevirideki herhangi bir kelimeye basılı tut. Veriler Wiktionary\'den alınmıştır.</string>
-    <string name="howto_alt_title">Alternatif kelimeler seç</string>
-    <string name="howto_alt_body">Alternatifler düğmesine, ardından değiştirmek istediğin herhangi bir kelimeye dokun. Model bazı alternatifler sunabilir, sunmazsa kendin yazabilirsin. Cümlenin geri kalanı uyması için yeniden çevrilir.</string>
     <string name="howto_voice_title">Sesi ya da hızı değiştir</string>
     <string name="howto_voice_body">Farklı bir ses seçmek ya da oynatma hızını ayarlamak için oynat düğmesine basılı tut.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">Çeviri sonucu</string>
     <string name="a11y_output_textview">Çıktı metni</string>
     <string name="a11y_copy_translation">Çeviriyi kopyala</string>
-    <string name="a11y_alternatives_mode_on">Alternatifler modundan çık</string>
-    <string name="a11y_alternatives_mode_off">Alternatifler modu: başka çevirileri görmek için bir kelimeye dokun</string>
-    <string name="a11y_close_alternatives">Alternatifleri kapat</string>
-    <string name="alt_custom_entry">Kendin yaz…</string>
-    <string name="alt_custom_label">Senin kelimen</string>
-    <string name="alt_custom_preview_label">Önizleme</string>
     <string name="a11y_dictionary_mode_on">Sözlük modundan çık</string>
     <string name="a11y_dictionary_mode_off">Sözlük modu: aramak için bir kelimeye dokun</string>
     <string name="a11y_source_document">Belge</string>

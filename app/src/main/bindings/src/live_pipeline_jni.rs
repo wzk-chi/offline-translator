@@ -1,23 +1,4 @@
-//! Single-call JNI fast-path for the live-camera planar OCR pipeline.
-//!
-//! Per-frame Kotlin calls `LivePipelineJni.processFrameGl(pipelinePtr,
-//! rendererPtr, cameraTexId, canonicalW/H, surfaceW/H, uvXform,
-//! displayXform, tsNs)` on the GL render thread. The renderer borrows the
-//! camera's `GL_TEXTURE_EXTERNAL_OES` (from CameraX `Preview` →
-//! `SurfaceTexture`), GPU-renders the canonical luma into a small `Vec<u8>`
-//! to feed the tracker, then composites the external camera + overlay
-//! straight into the EGL surface. No CPU camera bytes cross the JNI seam;
-//! per-frame transfer is one ~650 KB R8 readback instead of a full-res
-//! RGBA copy + CPU luma walk.
-//!
-//! Acquire/refresh path: when the tracker needs full-res RGBA, the shared
-//! [`translator::live_gpu_tick::run_tracker_with_acquire`] helper does a
-//! one-shot GPU readback inside this same JNI call and feeds the worker.
-//!
-//! Returns a packed `jlong` carrying tracker state + anchor id + inliers +
-//! ok flag so Kotlin doesn't need a follow-up uniffi call for the debug
-//! pill update. Detailed async-job telemetry is *not* packed in — Kotlin
-//! polls `LivePlanarTracker.lastAcquireTelemetry()` for that.
+//! GPU capture, motion monitoring and overlay presentation for screen translation.
 
 #![cfg(feature = "planar-tracker")]
 
@@ -25,66 +6,12 @@ use jni::JNIEnv;
 use jni::objects::JClass;
 use jni::sys::{jint, jlong};
 
-use translator::live_tracker_pipeline::{LiveTrackerPipeline, PlanarTrackerState};
-
-/// Pack the per-frame result into a single `jlong`. Layout (bit 63 →
-/// bit 0):
-///
-///   - 63..62 : state (Idle=0, Acquiring=1, Locked=2, Lost=3)
-///   - 61     : composite_ok (1 if a frame was presented)
-///   - 60..45 : inliers (16 bits, saturating)
-///   - 44..29 : anchor_id low 16 bits — sequential, so the bottom bits
-///              are stable across acquires until the engine wraps
-///              (would take ~65 k acquires; debug pill loses uniqueness
-///              past that but never blocks behavior)
-///   - 28     : started_acquire
-///   - 27     : started_refresh
-///   - 20..0  : scale × 1024, fixed-point (21 bits, saturating) — the
-///              tracked plane's magnification vs acquire, used by the
-///              camera layer to drive focus distance without AF
-///   - 26..21 : reserved (0)
-fn pack_result(
-    state: PlanarTrackerState,
-    anchor_id: u64,
-    inliers: u32,
-    scale: f32,
-    composite_ok: bool,
-    started_acquire: bool,
-    started_refresh: bool,
-) -> jlong {
-    let state_bits: u64 = match state {
-        PlanarTrackerState::Idle => 0,
-        PlanarTrackerState::Acquiring => 1,
-        PlanarTrackerState::Locked => 2,
-        PlanarTrackerState::Lost => 3,
-    };
-    let inliers_capped = inliers.min(0xFFFF) as u64;
-    let anchor_lo = (anchor_id & 0xFFFF) as u64;
-    let scale_fixed = ((scale.max(0.0) * 1024.0).round() as u64).min(0x1F_FFFF);
-    let packed: u64 = (state_bits << 62)
-        | (if composite_ok { 1u64 << 61 } else { 0 })
-        | (inliers_capped << 45)
-        | (anchor_lo << 29)
-        | (if started_acquire { 1u64 << 28 } else { 0 })
-        | (if started_refresh { 1u64 << 27 } else { 0 })
-        | scale_fixed;
-    packed as jlong
-}
-
-// ---------------------------------------------------------------------
-// GPU per-frame path. Camera arrives as a GL_TEXTURE_EXTERNAL_OES; all
-// three calls MUST run on the GL render thread Kotlin owns, with its EGL
-// context current.
-// ---------------------------------------------------------------------
-
 #[cfg(feature = "gpu")]
 use std::ffi::{CString, c_char, c_void};
 #[cfg(feature = "gpu")]
 use translator::gl_renderer::{GlesRenderer, PresentContent};
 #[cfg(feature = "gpu")]
-use translator::live_gpu_tick::{
-    frame_from_camera_gray, run_tracker_with_acquire, screen_acquire_frame,
-};
+use translator::live_gpu_tick::screen_acquire_frame;
 #[cfg(feature = "gpu")]
 use translator::live_screen::{LiveScreenPipeline, MonitorAction};
 
@@ -147,7 +74,11 @@ pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_createGlRender
         log::warn!("dlopen(libGLESv3/2.so) failed; relying on eglGetProcAddress only");
     }
     match GlesRenderer::new(|name| gl_proc(libgles, name)) {
-        Ok(r) => Box::into_raw(Box::new(r)) as jlong,
+        Ok(mut renderer) => {
+            renderer.set_present_content(PresentContent::OverlayOnly);
+            renderer.set_overlay_alpha(1.0);
+            Box::into_raw(Box::new(renderer)) as jlong
+        }
         Err(e) => {
             log::error!("GlesRenderer::new failed: {e:?}");
             0
@@ -167,45 +98,6 @@ pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_destroyGlRende
         // dropped exactly once, on the GL thread that owns the context.
         unsafe { drop(Box::from_raw(renderer_ptr as *mut GlesRenderer)) };
     }
-}
-
-/// Switch a renderer to overlay-only present: subsequent `processFrameGl`
-/// calls draw only the overlays over a transparent clear, skipping the camera
-/// passthrough, for a translucent window floating over live content (the
-/// MediaProjection screen-translate overlay). Call once on the GL thread after
-/// [`createGlRenderer`]. The tracker gray/RGBA readbacks are unaffected.
-#[cfg(feature = "gpu")]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_setRendererOverlayOnly(
-    _env: JNIEnv,
-    _class: JClass,
-    renderer_ptr: jlong,
-) {
-    if renderer_ptr == 0 {
-        return;
-    }
-    // SAFETY: ptr came from `createGlRenderer`; used only on its owning thread.
-    let renderer = unsafe { &mut *(renderer_ptr as *mut GlesRenderer) };
-    renderer.set_present_content(PresentContent::OverlayOnly);
-}
-
-/// Set the renderer's parametric overlay opacity (0..1). Camera leaves it at
-/// the 1.0 default; the screen path sets it to control overlay opacity
-/// independently of the touch-capped window alpha. Call on the GL thread.
-#[cfg(feature = "gpu")]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_setRendererOverlayAlpha(
-    _env: JNIEnv,
-    _class: JClass,
-    renderer_ptr: jlong,
-    alpha: f32,
-) {
-    if renderer_ptr == 0 {
-        return;
-    }
-    // SAFETY: ptr came from `createGlRenderer`; used only on its owning thread.
-    let renderer = unsafe { &mut *(renderer_ptr as *mut GlesRenderer) };
-    renderer.set_overlay_alpha(alpha);
 }
 
 /// Screen-translate acquire dispatch: GPU-render the two OCR inputs (detector
@@ -494,139 +386,4 @@ pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_screenMonitorT
     let pipeline = unsafe { &*(pipeline_ptr as *const LiveScreenPipeline) };
     let action = pipeline.monitor_screen_v2_tick(now_ns);
     pack_monitor(action, pipeline.wants_tick())
-}
-
-/// DEBUG: read back the canonical RGBA frame (top-down) for on-device
-/// inspection of orientation / mirror / text size. Returns an empty array on
-/// failure. Must run on the GL thread after a `processFrameGl` so the external
-/// source + uv transform are set on the renderer.
-#[cfg(feature = "gpu")]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_debugReadCanonicalRgba<'local>(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
-    renderer_ptr: jlong,
-    canonical_w: jint,
-    canonical_h: jint,
-    display_xform: jni::objects::JFloatArray<'local>,
-) -> jni::objects::JByteArray<'local> {
-    if renderer_ptr == 0 || canonical_w <= 0 || canonical_h <= 0 {
-        return env.new_byte_array(0).unwrap_or_default();
-    }
-    // SAFETY: ptr came from `createGlRenderer`; used only on its owning thread.
-    let renderer = unsafe { &mut *(renderer_ptr as *mut GlesRenderer) };
-    let mut dx = [0f32; 9];
-    if env
-        .get_float_array_region(&display_xform, 0, &mut dx)
-        .is_err()
-    {
-        return env.new_byte_array(0).unwrap_or_default();
-    }
-    let Some(rgba) = renderer.read_camera_rgba(canonical_w as u32, canonical_h as u32, &dx) else {
-        return env.new_byte_array(0).unwrap_or_default();
-    };
-    let Ok(arr) = env.new_byte_array(rgba.len() as i32) else {
-        return env.new_byte_array(0).unwrap_or_default();
-    };
-    let signed: &[i8] =
-        unsafe { std::slice::from_raw_parts(rgba.as_ptr() as *const i8, rgba.len()) };
-    let _ = env.set_byte_array_region(&arr, 0, signed);
-    arr
-}
-
-/// Per-frame GPU path: borrow the camera's external-OES texture, GPU-render
-/// canonical luma into a small `Vec<u8>` for the tracker, then composite
-/// the camera + overlay into the EGL surface (FBO 0, sized
-/// `surface_w*surface_h`). On acquire/refresh, reads back full-res RGBA
-/// from the same texture and feeds the worker. Caller (Kotlin GL thread)
-/// follows with `eglSwapBuffers`.
-///
-/// Returns the packed result `jlong` (`composite_ok` reflects that a frame
-/// was drawn; 0 means the texture wasn't ready or process_frame failed).
-#[cfg(feature = "gpu")]
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_dev_davidv_translator_LivePipelineJni_processFrameGl(
-    env: JNIEnv,
-    _class: JClass,
-    pipeline_ptr: jlong,
-    renderer_ptr: jlong,
-    camera_tex_id: jint,
-    canonical_w: jint,
-    canonical_h: jint,
-    surface_w: jint,
-    surface_h: jint,
-    uv_xform: jni::objects::JFloatArray,
-    display_xform: jni::objects::JFloatArray,
-    timestamp_ns: jlong,
-) -> jlong {
-    if pipeline_ptr == 0
-        || renderer_ptr == 0
-        || camera_tex_id <= 0
-        || canonical_w <= 0
-        || canonical_h <= 0
-        || surface_w <= 0
-        || surface_h <= 0
-    {
-        return 0;
-    }
-    // SAFETY: Kotlin holds the wrapper Arc alive across the call; the
-    // renderer ptr came from `createGlRenderer` and is used only on this
-    // (its owning) thread.
-    let pipeline = unsafe { &*(pipeline_ptr as *const LiveTrackerPipeline) };
-    let renderer = unsafe { &mut *(renderer_ptr as *mut GlesRenderer) };
-
-    let mut uv = [0f32; 9];
-    let mut dx = [0f32; 9];
-    if env.get_float_array_region(&uv_xform, 0, &mut uv).is_err()
-        || env
-            .get_float_array_region(&display_xform, 0, &mut dx)
-            .is_err()
-    {
-        log::warn!("processFrameGl: bad xform array");
-        return 0;
-    }
-
-    let cw = canonical_w as u32;
-    let ch = canonical_h as u32;
-
-    // Overlay glyphs rasterize at half the display footprint: the canonical
-    // frame (tracker + OCR) stays cheap while the overlay renders near
-    // display res, with the composite warp absorbing the residual ~2x.
-    let canonical_long = cw.max(ch).max(1) as f32;
-    let surface_long = surface_w.max(surface_h).max(1) as f32;
-    pipeline.set_overlay_oversample(0.5 * surface_long / canonical_long);
-
-    let Some(frame) = frame_from_camera_gray(renderer, camera_tex_id as u32, cw, ch, uv, dx) else {
-        return 0;
-    };
-
-    // run_tracker_with_acquire presents on the GPU (it binds the window surface
-    // itself), so no pre-bind here — read_camera_gray's R8 FBO is left bound and the
-    // present re-targets FBO 0.
-    match run_tracker_with_acquire(
-        pipeline,
-        renderer,
-        &frame,
-        cw,
-        ch,
-        surface_w as u32,
-        surface_h as u32,
-        dx,
-        timestamp_ns as u64,
-    ) {
-        Ok(r) => pack_result(
-            r.state,
-            r.anchor_id,
-            r.inliers,
-            r.scale,
-            r.composite_bytes > 0,
-            r.started_acquire,
-            r.started_refresh,
-        ),
-        Err(e) => {
-            log::warn!("process_frame_gl failed: {e:?}");
-            0
-        }
-    }
 }

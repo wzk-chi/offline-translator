@@ -2,15 +2,23 @@ package dev.davidv.translator
 
 import android.graphics.Bitmap
 
-// Pins a software ARGB_8888 bitmap and returns its native pixel address so the OCR pipeline
-// can read/write the pixels in place — no byte[] copy across the uniffi boundary. Returns 0
-// when the bitmap can't be locked tightly-packed (caller falls back to the copying path).
+// Only tightly packed software ARGB_8888 bitmaps can be passed to native OCR.
 internal object NativeBitmap {
   init {
     System.loadLibrary("bindings")
   }
 
-  external fun lockPixels(bitmap: Bitmap): Long
+  private external fun lockPixels(bitmap: Bitmap): Long
 
-  external fun unlockPixels(bitmap: Bitmap)
+  private external fun unlockPixels(bitmap: Bitmap)
+
+  inline fun <T> withPixels(bitmap: Bitmap, use: (ULong) -> T): T {
+    val address = lockPixels(bitmap)
+    check(address != 0L) { "Cannot lock bitmap pixels" }
+    return try {
+      use(address.toULong())
+    } finally {
+      unlockPixels(bitmap)
+    }
+  }
 }

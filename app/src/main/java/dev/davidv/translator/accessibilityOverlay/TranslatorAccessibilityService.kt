@@ -14,7 +14,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.annotation.RequiresApi
 import dev.davidv.translator.CatalogRepository
-import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.OverlayLanguageSelection
 import dev.davidv.translator.OverlayLanguageSide
@@ -111,7 +110,7 @@ class TranslatorAccessibilityService : AccessibilityService() {
     catalogRepository = app.catalogRepository
     languageMetadataManager = app.languageMetadataManager
     translationCoordinator = app.translationCoordinator
-    selection = OverlayLanguageSelection.initial(LanguageAvailabilityState.of(catalogRepository.catalog.value), settingsManager.settings.value)
+    selection = OverlayLanguageSelection.initial(catalogRepository.catalog.value.availability, settingsManager.settings.value)
 
     ui = OverlayUI(this, windowManager)
     // This service outlives any one overlay use, so a default target changed in settings must
@@ -122,7 +121,7 @@ class TranslatorAccessibilityService : AccessibilityService() {
         .distinctUntilChanged()
         .drop(1)
         .collect {
-          val availability = LanguageAvailabilityState.of(catalogRepository.catalog.value)
+          val availability = catalogRepository.catalog.value.availability
           applySelection(selection.withTarget(OverlayLanguageSelection.defaults(availability, settingsManager.settings.value).target))
         }
     }
@@ -258,7 +257,7 @@ class TranslatorAccessibilityService : AccessibilityService() {
   }
 
   fun showLanguagePicker(side: OverlayLanguageSide) {
-    val availability = LanguageAvailabilityState.of(catalogRepository.catalog.value)
+    val availability = catalogRepository.catalog.value.availability
     val languages = overlayPickerLanguages(availability.forPicker(settingsManager.settings.value.downloadedLanguagesOnly), languageMetadataManager.metadata.value, side)
     ui.showLanguagePicker(side, selection, languages) { applySelection(it) }
   }

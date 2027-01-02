@@ -12,9 +12,6 @@ import uniffi.bindings.SpeechTranscription
 import uniffi.bindings.TxtLayout
 import uniffi.translator_asr.TranscriptionListener
 import java.nio.ByteBuffer
-import java.util.concurrent.ConcurrentHashMap
-
-typealias CatalogError = CatalogException
 
 // / Caller-chosen layout for `.txt` translation. Ignored for other
 // / document types. `Reflow.wrapColumns == null` means do not re-wrap.
@@ -83,21 +80,8 @@ private fun DocumentProgressEvent.toDocumentTranslationProgress(): DocumentTrans
     DocumentProgressEvent.Writing -> DocumentTranslationProgress.Writing
   }
 
-private fun rgbaBytes(bitmap: Bitmap): ByteArray {
-  val start = System.nanoTime()
-  return ByteArray(bitmap.byteCount).also { bytes ->
-    bitmap.copyPixelsToBuffer(ByteBuffer.wrap(bytes))
-    android.util.Log.i(
-      "CatalogModels",
-      "rgbaBytes extract: ${bitmap.width}x${bitmap.height} ${bytes.size / 1024}KB — ${(System.nanoTime() - start) / 1_000_000.0}ms",
-    )
-  }
-}
-
-data class LanguageTtsRegionV2(
-  val displayName: String,
-  val voices: List<String> = emptyList(),
-)
+private fun rgbaBytes(bitmap: Bitmap): ByteArray =
+  ByteArray(bitmap.byteCount).also { bitmap.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
 
 data class LanguageAvailabilityEntry(
   val language: Language,
@@ -114,11 +98,8 @@ data class CatalogFileEntry(
 // Rows are copied out when the repository publishes; handle queries read the session live. A new
 // LanguageCatalog follows every install-state change, so the two only diverge until that publish.
 class LanguageCatalog private constructor(
-  private val handle: CatalogHandle,
+  internal val handle: CatalogHandle,
   val baseDir: String,
-  val formatVersion: Int,
-  val generatedAt: Long,
-  val dictionaryVersion: Int,
   val languageRows: List<LanguageAvailabilityEntry>,
 ) {
   val availability = LanguageAvailabilityState(
@@ -126,9 +107,6 @@ class LanguageCatalog private constructor(
     availableLanguages = languageRows,
   )
   val languageList: List<Language> get() = availability.allLanguages()
-
-  // CatalogRepository publishes a new catalog after every model change.
-  private val directions = ConcurrentHashMap<Pair<String, String>, Boolean>()
 
   companion object {
     internal fun of(handle: CatalogHandle, downloads: LanguageDownloads): LanguageCatalog {
@@ -154,15 +132,12 @@ class LanguageCatalog private constructor(
                 ttsFiles = row.availability.ttsFiles,
                 asrFiles = row.availability.asrFiles,
               ),
-          )
+          ).selectedDownloads(downloads.keys)
         }
       return LanguageCatalog(
         handle = handle,
         baseDir = handle.baseDir(),
-        formatVersion = handle.formatVersion(),
-        generatedAt = handle.generatedAt(),
-        dictionaryVersion = handle.dictionaryVersion(),
-        languageRows = downloads.selectedRows(languageRows, handle),
+        languageRows = languageRows,
       )
     }
   }
@@ -238,10 +213,6 @@ class LanguageCatalog private constructor(
     engine: String,
   ): DownloadPlan = handle.planOcrEngineUpgrades(languageCodes, engine)
 
-  fun planTranslationUpgrades(languageCodes: List<String>): DownloadPlan = handle.planTranslationUpgrades(languageCodes)
-
-  fun translationUpgradeLanguageCodes(): List<String> = handle.translationUpgradeLanguageCodes()
-
   fun planTtsUpgrades(languageCodes: List<String>): DownloadPlan = handle.planTtsUpgrades(languageCodes)
 
   fun ttsUpgradeLanguageCodes(): List<String> = handle.ttsUpgradeLanguageCodes()
@@ -258,10 +229,8 @@ class LanguageCatalog private constructor(
 
   fun canSwapLanguages(from: Language, to: Language): Boolean = from != to && canTranslate(to, from)
 
-  fun canTranslate(
-    from: Language,
-    to: Language,
-  ): Boolean = directions.getOrPut(from.code to to.code) { handle.canTranslate(from.code, to.code) }
+  fun canTranslate(from: Language, to: Language): Boolean =
+    from.code == to.code || (availability.canBeSource(from) && availability.canBeTarget(to))
 
   fun warmTranslationModels(
     from: Language,
@@ -269,26 +238,11 @@ class LanguageCatalog private constructor(
   ): Boolean = handle.warmTranslationModels(from.code, to.code)
 
   @Throws(CatalogException::class)
-  fun translateText(
+  suspend fun translateText(
     from: Language,
     to: Language,
     text: String,
-  ): String = handle.translateText(from.code, to.code, text)
-
-  fun translateTextWithAlternatives(
-    from: Language,
-    to: Language,
-    text: String,
-    request: uniffi.bindings.HyRequest,
-  ): TranslationWithAlternatives = handle.translateTextWithAlternatives(from.code, to.code, text, request)
-
-  fun steer(
-    from: Language,
-    to: Language,
-    source: String,
-    forcedPrefix: String,
-    request: uniffi.bindings.HyRequest,
-  ): TranslationWithAlternatives = handle.steer(from.code, to.code, source, forcedPrefix, request)
+  ): String = translationRequest { handle.translateText(from.code, to.code, text, it) }
 
   fun translateMixedTexts(
     inputs: List<String>,
@@ -310,95 +264,33 @@ class LanguageCatalog private constructor(
     fragments: List<String>,
   ): List<String> = handle.translateHtmlFragments(from.code, to.code, fragments)
 
-  @Throws(CatalogException::class)
-  fun translateImagePlan(
-    bitmap: Bitmap,
-    maxImageSize: Int,
-    sourceSelection: uniffi.translator_core.OcrSourceSelection,
-    to: Language,
-    minConfidence: Int,
-    readingOrder: ReadingOrder?,
-    backgroundMode: BackgroundMode,
-    detection: List<uniffi.translator_core.DetectedTextBox>? = null,
-  ): uniffi.translator_core.RecognizedImageOverlay =
-    handle.translateImagePlan(
-      rgbaBytes(bitmap),
-      bitmap.width.toUInt(),
-      bitmap.height.toUInt(),
-      maxImageSize.toUInt(),
-      sourceSelection,
-      to.code,
-      minConfidence.toUInt(),
-      readingOrder,
-      backgroundMode,
-      detection,
-    )
-
-  @Throws(CatalogException::class)
-  fun detectImageBoxes(
-    bitmap: Bitmap,
-    maxImageSize: Int,
-  ): List<uniffi.translator_core.DetectedTextBox> =
-    handle.detectImageBoxes(
-      rgbaBytes(bitmap),
-      bitmap.width.toUInt(),
-      bitmap.height.toUInt(),
-      maxImageSize.toUInt(),
-    )
-
-  private suspend fun <T> imageRequest(call: (uniffi.bindings.HyRequest) -> T): T =
+  private suspend fun <T> translationRequest(call: (uniffi.bindings.VoxRequest) -> T): T =
     kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-      val request = uniffi.bindings.HyRequest()
+      val request = uniffi.bindings.VoxRequest()
       continuation.invokeOnCancellation { request.cancel() }
       if (continuation.isActive) continuation.resumeWith(runCatching { call(request) })
     }
 
-  suspend fun retranslateImagePlan(
-    prepared: uniffi.translator_core.PreparedImageOverlay,
-    from: Language,
-    to: Language,
-  ): uniffi.translator_core.PreparedImageOverlay =
-    imageRequest { handle.retranslateImagePlan(prepared, from.code, to.code, it) }
-
-  @Throws(CatalogException::class)
-  fun ocrImageDetect(
-    img: uniffi.bindings.OcrImage,
-    maxImageSize: Int,
-  ): List<uniffi.translator_core.DetectedTextBox> = img.detect(handle, maxImageSize.toUInt())
-
   @Throws(CatalogException::class)
   suspend fun ocrImagePlan(
     img: uniffi.bindings.OcrImage,
-    maxImageSize: Int,
     sourceSelection: uniffi.translator_core.OcrSourceSelection,
     to: Language,
     minConfidence: Int,
     readingOrder: ReadingOrder?,
     backgroundMode: BackgroundMode,
-    detection: List<uniffi.translator_core.DetectedTextBox>?,
   ): uniffi.translator_core.RecognizedImageOverlay =
-    imageRequest { request ->
+    translationRequest { request ->
       img.ocr(
         handle,
-        maxImageSize.toUInt(),
         sourceSelection,
         to.code,
         minConfidence.toUInt(),
         readingOrder,
         backgroundMode,
-        detection,
         request,
       )
     }
-
-  @Throws(CatalogException::class)
-  fun ocrImageRenderInto(
-    img: uniffi.bindings.OcrImage,
-    plan: uniffi.translator_core.PreparedImageOverlay,
-    to: Language,
-    minFontSizePx: Float,
-    dstAddr: Long,
-  ): List<uniffi.translator_core.PositionedWord> = img.renderInto(plan, to.code, minFontSizePx, dstAddr.toULong())
 
   @Throws(CatalogException::class)
   suspend fun ocrImageRetranslateInto(
@@ -407,23 +299,9 @@ class LanguageCatalog private constructor(
     from: Language,
     to: Language,
     minFontSizePx: Float,
-    dstAddr: Long,
+    dstAddr: ULong,
   ): uniffi.bindings.RetranslateResult =
-    imageRequest { img.retranslateInto(handle, plan, from.code, to.code, minFontSizePx, dstAddr.toULong(), it) }
-
-  /** Internal accessor for the raw uniffi `CatalogHandle`. The live-
-   *  overlay pipeline constructor takes this so it can hold an Arc to
-   *  the underlying TranslatorSession for its async acquire/refresh
-   *  worker, and the API server resolves the current session through
-   *  it per request. */
-  internal fun planarHandle(): CatalogHandle = handle
-
-  @Throws(CatalogException::class)
-  fun renderTranslatedOverlay(
-    plan: uniffi.translator_core.PreparedImageOverlay,
-    targetLanguage: Language,
-    minFontSizePx: Float,
-  ): uniffi.translator_render.RenderedOverlay = uniffi.bindings.renderTranslatedOverlay(plan, targetLanguage.code, minFontSizePx)
+    translationRequest { img.retranslateInto(handle, plan, from.code, to.code, minFontSizePx, dstAddr, it) }
 
   @Throws(CatalogException::class)
   fun detectDocumentQuad(bitmap: Bitmap): uniffi.translator_align.DocumentDetection? =
@@ -476,11 +354,6 @@ class LanguageCatalog private constructor(
 
   /** Abort an in-flight document translation; workers stop within ~one batch. */
   fun cancelOngoingWork() = handle.cancelOngoingWork()
-
-  /** ONNX→MNN migrations needed for this install (only entries whose `.onnx` is
-   *  on disk). Run `needsConvert` jobs through [ModelConverterJni], then pass the
-   *  finished/cleanup/discarded jobs to [CatalogRepository.discardMigration]. */
-  fun planMigration(): List<uniffi.bindings.MigrationJobRecord> = handle.planMigration()
 
   fun planDownload(
     languageCode: String,

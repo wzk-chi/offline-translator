@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">मजकूर ओळख अयशस्वी</string>
     <string name="ocr_models_missing">मजकूर ओळख मॉडेल गहाळ आहेत. दुरुस्तीसाठी अ‍ॅपमध्ये भाषा व्यवस्थापन उघडा.</string>
     <string name="assistant_set_source_live">थेट स्क्रीन भाषांतर वापरण्यासाठी सेटिंग्जमध्ये डीफॉल्ट स्रोत भाषा निवडा.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">आवाज मॉडेल अद्यतनित होत आहेत</string>
-    <string name="migration_accept_convert">स्वीकारा आणि रूपांतरित करा</string>
-    <string name="migration_delete_all">त्याऐवजी सर्व हटवा</string>
-    <string name="migration_converting">%2$d पैकी %1$d रूपांतरित होत आहे</string>
-    <string name="migration_optimizing">मॉडेल सुधारत आहे</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">तुमच्याकडे नवीन स्वरूपात रूपांतरित करण्यासाठी %1$d text-to-speech मॉडेल आहे. यास अंदाजे %2$d सेकंद लागतील. तुम्ही %3$.0f MB डिस्क जागा वाचवाल.</item>
-        <item quantity="other">तुमच्याकडे नवीन स्वरूपात रूपांतरित करण्यासाठी %1$d text-to-speech मॉडेल आहेत. यास अंदाजे %2$d सेकंद लागतील. तुम्ही %3$.0f MB डिस्क जागा वाचवाल.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">फाईल भाषांतर होत आहे</string>
     <string name="doc_notif_translated">फाईल भाषांतरित झाली</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">EPUB, PDF आणि TXT फायली भाषांतर करण्यासाठी दस्तऐवज टॅब उघडा.</string>
     <string name="howto_dict_title">शब्दकोश शोध</string>
     <string name="howto_dict_body">भाषांतरातील कोणताही शब्द दाबून धरून त्याची व्याख्या पहा. डेटा Wiktionary कडून घेतलेला आहे.</string>
-    <string name="howto_alt_title">पर्यायी शब्द निवडा</string>
-    <string name="howto_alt_body">पर्याय बटण दाबा, नंतर कोणताही शब्द बदलण्यासाठी त्यावर दाबा. मॉडेल काही पर्याय देऊ शकते, नाहीतर तुम्ही स्वतःचा शब्द लिहू शकता. वाक्याचा उरलेला भाग त्याला जुळेल असा पुन्हा भाषांतरित होतो.</string>
     <string name="howto_voice_title">आवाज किंवा वेग बदला</string>
     <string name="howto_voice_body">वेगळा आवाज निवडण्यासाठी किंवा प्लेबॅक वेग बदलण्यासाठी प्ले बटण दाबून धरा.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">भाषांतराचा परिणाम</string>
     <string name="a11y_output_textview">आउटपुट मजकूर</string>
     <string name="a11y_copy_translation">भाषांतर कॉपी करा</string>
-    <string name="a11y_alternatives_mode_on">पर्याय मोडमधून बाहेर पडा</string>
-    <string name="a11y_alternatives_mode_off">पर्याय मोड: इतर भाषांतरे पाहण्यासाठी शब्दावर दाबा</string>
-    <string name="a11y_close_alternatives">पर्याय बंद करा</string>
-    <string name="alt_custom_entry">स्वतःचा शब्द लिहा…</string>
-    <string name="alt_custom_label">तुमचा शब्द</string>
-    <string name="alt_custom_preview_label">पूर्वावलोकन</string>
     <string name="a11y_dictionary_mode_on">शब्दकोश मोडमधून बाहेर पडा</string>
     <string name="a11y_dictionary_mode_off">शब्दकोश मोड: शब्दाचा अर्थ पाहण्यासाठी त्यावर दाबा</string>
     <string name="a11y_source_document">दस्तऐवज</string>

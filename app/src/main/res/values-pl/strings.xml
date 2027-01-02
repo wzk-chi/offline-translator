@@ -144,18 +144,6 @@
     <string name="assistant_ocr_failed">Rozpoznawanie tekstu nie powiodło się</string>
     <string name="ocr_models_missing">Brakuje modeli rozpoznawania tekstu. Otwórz zarządzanie językami w aplikacji, aby to naprawić.</string>
     <string name="assistant_set_source_live">Ustaw domyślny język źródłowy w Ustawieniach, aby używać z tłumaczenia ekranu na żywo.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Aktualizowanie modeli mowy</string>
-    <string name="migration_accept_convert">Zaakceptuj i przekonwertuj</string>
-    <string name="migration_delete_all">Zamiast tego usuń wszystko</string>
-    <string name="migration_converting">Konwertowanie %1$d z %2$d</string>
-    <string name="migration_optimizing">Optymalizacja modeli</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Masz %1$d model zamiany tekstu na mowę do przekonwertowania na nowy format. Zajmie to około %2$d sekund. Zaoszczędzisz %3$.0f MB miejsca na dysku.</item>
-        <item quantity="few">Masz %1$d modele zamiany tekstu na mowę do przekonwertowania na nowy format. Zajmie to około %2$d sekund. Zaoszczędzisz %3$.0f MB miejsca na dysku.</item>
-        <item quantity="many">Masz %1$d modeli zamiany tekstu na mowę do przekonwertowania na nowy format. Zajmie to około %2$d sekund. Zaoszczędzisz %3$.0f MB miejsca na dysku.</item>
-        <item quantity="other">Masz %1$d modelu syntezy mowy do przekonwertowania na nowy format. Zajmie to około %2$d sekund. Zaoszczędzisz %3$.0f MB miejsca na dysku.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Tłumaczenie pliku</string>
     <string name="doc_notif_translated">Przetłumaczono plik</string>
@@ -225,8 +213,6 @@
     <string name="langmgr_translation_upgrade_available">Dostępne są tłumaczenia lepszej jakości dla: %1$s</string>
     <string name="image_crop_action">Wykadruj</string>
     <string name="download_failed_translation_batch">Nie udało się pobrać tłumaczeń lepszej jakości</string>
-    <string name="howto_alt_title">Wybierz alternatywne słowa</string>
-    <string name="howto_alt_body">Naciśnij przycisk „Alternatives”, a następnie dowolne słowo, aby je zastąpić. Model może dostarczyć kilku alternatyw; w przeciwnym razie możesz wpisać własną. Pozostała część zdania zostanie przetłumaczona ponownie, aby zachować spójność.</string>
     <string name="a11y_cancel">Anuluj</string>
     <string name="a11y_region_reset">Zresetuj do trybu pełnoekranowego</string>
     <string name="a11y_region_confirm">Potwierdź region</string>
@@ -250,12 +236,6 @@
     <string name="a11y_translation_output">Tekst wyjściowy tłumaczenia</string>
     <string name="a11y_output_textview">Widok tekstu wyjściowego</string>
     <string name="a11y_copy_translation">Skopiuj tłumaczenie</string>
-    <string name="a11y_alternatives_mode_on">Wyjdź z trybu alternatyw</string>
-    <string name="a11y_alternatives_mode_off">Tryb alternatyw: naciśnij słowo, aby zobaczyć inne tłumaczenia</string>
-    <string name="a11y_close_alternatives">Zamknij alternatywy</string>
-    <string name="alt_custom_entry">Wpisz własne…</string>
-    <string name="alt_custom_label">Twoje słowo</string>
-    <string name="alt_custom_preview_label">Podgląd</string>
     <string name="a11y_dictionary_mode_on">Wyjdź z trybu słownika</string>
     <string name="a11y_dictionary_mode_off">Tryb słownika: naciśnij słowo, aby je sprawdzić</string>
     <string name="a11y_source_document">Dokument</string>

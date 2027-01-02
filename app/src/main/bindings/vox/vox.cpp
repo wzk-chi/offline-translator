@@ -3,7 +3,6 @@
 #include "upstream/vox/include/voxnexus-mt.h"
 #include <cstring>
 #include <dlfcn.h>
-#include <string>
 
 namespace {
 struct Runtime {
@@ -22,7 +21,6 @@ Runtime &runtime() {
     return api;
 }
 voxnexus_mt_context *ctx = nullptr;
-std::string loaded;
 struct Cancel {
     bool (*check)(void *);
     void *data;
@@ -49,18 +47,15 @@ bool on_progress(const char *partial, void *data) {
 extern "C" void vox_release() {
     if (ctx) runtime().free_ctx(ctx);
     ctx = nullptr;
-    loaded.clear();
 }
 
 extern "C" bool vox_load(const char *path, int threads) try {
-    if (ctx && loaded == path) return true;
     vox_release();
     auto &api = runtime();
     if (!api.defaults || !api.init || !api.free_ctx || !api.translate || !api.free_result) return false;
     auto params = api.defaults();
     params.n_threads = params.n_threads_batch = threads;
     if (api.init(path, &params, &ctx) != VOXNEXUS_MT_OK) return false;
-    loaded = path;
     return true;
 } catch (...) { vox_release(); return false; }
 

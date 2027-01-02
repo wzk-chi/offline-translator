@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">Tekstintunnistus epäonnistui</string>
     <string name="ocr_models_missing">Tekstintunnistusmallit puuttuvat. Avaa sovelluksessa kielten hallinta korjataksesi ne.</string>
     <string name="assistant_set_source_live">Aseta oletuslähdekieli asetuksissa käyttääksesi reaaliaikaista näytön kääntämistä.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Päivitetään puhemalleja</string>
-    <string name="migration_accept_convert">Hyväksy ja muunna</string>
-    <string name="migration_delete_all">Poista sen sijaan kaikki</string>
-    <string name="migration_converting">Muunnetaan %1$d / %2$d</string>
-    <string name="migration_optimizing">Optimoidaan malleja</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Sinulla on %1$d tekstistä puheeksi -malli muunnettavana uuteen muotoon. Se kestää noin %2$d sekuntia. Säästät %3$.0f Mt levytilaa.</item>
-        <item quantity="other">Sinulla on %1$d tekstistä puheeksi -mallia muunnettavana uuteen muotoon. Se kestää noin %2$d sekuntia. Säästät %3$.0f Mt levytilaa.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Käännetään tiedostoa</string>
     <string name="doc_notif_translated">Tiedosto käännetty</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">Avaa Asiakirjat-välilehti kääntääksesi EPUB-, PDF- ja TXT-tiedostoja.</string>
     <string name="howto_dict_title">Sanakirjahaku</string>
     <string name="howto_dict_body">Paina pitkään mitä tahansa käännöksen sanaa nähdäksesi sen määritelmän. Tiedot peräisin Wiktionarysta.</string>
-    <string name="howto_alt_title">Valitse vaihtoehtoisia sanoja</string>
-    <string name="howto_alt_body">Napauta vaihtoehtopainiketta ja napauta sitten mitä tahansa sanaa korvataksesi sen. Malli saattaa tarjota joitakin vaihtoehtoja, muuten voit kirjoittaa oman. Loput lauseesta käännetään uudelleen sopimaan siihen.</string>
     <string name="howto_voice_title">Vaihda ääntä tai nopeutta</string>
     <string name="howto_voice_body">Paina pitkään toistopainiketta valitaksesi eri äänen tai säätääksesi toistonopeutta.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">Käännöksen tulos</string>
     <string name="a11y_output_textview">Tulosteksti</string>
     <string name="a11y_copy_translation">Kopioi käännös</string>
-    <string name="a11y_alternatives_mode_on">Poistu vaihtoehtotilasta</string>
-    <string name="a11y_alternatives_mode_off">Vaihtoehtotila: napauta sanaa nähdäksesi muita käännöksiä</string>
-    <string name="a11y_close_alternatives">Sulje vaihtoehdot</string>
-    <string name="alt_custom_entry">Kirjoita oma…</string>
-    <string name="alt_custom_label">Oma sanasi</string>
-    <string name="alt_custom_preview_label">Esikatselu</string>
     <string name="a11y_dictionary_mode_on">Poistu sanakirjatilasta</string>
     <string name="a11y_dictionary_mode_off">Sanakirjatila: napauta sanaa hakeaksesi sen</string>
     <string name="a11y_source_document">Asiakirja</string>

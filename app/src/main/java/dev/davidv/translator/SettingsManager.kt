@@ -33,15 +33,6 @@ class SettingsManager(
   // different order than they reached the flow.
   private val lock = Any()
 
-  init {
-    prefs
-      .edit()
-      .remove("translation_models_base_url_v3")
-      .remove("tesseract_models_base_url")
-      .remove("dictionary_base_url")
-      .apply()
-  }
-
   private val _settings = MutableStateFlow(loadSettings())
   val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
@@ -51,9 +42,7 @@ class SettingsManager(
     val defaultTargetLanguageCode = prefs.getString("default_target_language", null) ?: defaults.defaultTargetLanguageCode
     val defaultSource = prefs.getString("default_source_language", null)?.let(StoredSource::parse) ?: defaults.defaultSource
 
-    val catalogIndexUrl =
-      prefs.getString("catalog_index_url", null)?.takeUnless { it.endsWith("/index_v7.json") }
-        ?: defaults.catalogIndexUrl
+    val catalogIndexUrl = prefs.getString("catalog_index_url", null) ?: defaults.catalogIndexUrl
 
     val backgroundModeName = prefs.getString("background_mode", null)
     val backgroundMode =

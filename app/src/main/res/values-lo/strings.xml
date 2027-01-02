@@ -154,14 +154,6 @@
     <string name="assistant_ocr_failed">ການກວດຈັບຂໍ້ຄວາມບໍ່ສຳເລັດ</string>
     <string name="ocr_models_missing">ບໍ່ພົບໂມເດວການກວດຈັບຂໍ້ຄວາມ. ເປີດໜ້າຈັດການພາສາເພື່ອສ້ອມແປງ.</string>
     <string name="assistant_set_source_live">ຕັ້ງພາສາຕົ້ນທາງເລີ່ມຕົ້ນໃນການຕັ້ງຄ່າເພື່ອໃຊ້ການແປໜ້າຈໍແບບສົດໆ.</string>
-    <string name="migration_updating_speech_models">ກຳລັງອັບເດດໂມເດວສຽງເວົ້າ</string>
-    <string name="migration_accept_convert">ຍອມຮັບ ແລະ ແປງໄຟລ໌</string>
-    <string name="migration_delete_all">ລຶບທັງໝົດແທນ</string>
-    <string name="migration_converting">ກຳລັງແປງ %1$d ຈາກ %2$d</string>
-    <string name="migration_optimizing">ກຳລັງປັບແຕ່ງໂມເດວ</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">ທ່ານມີໂມເດວສຽງເວົ້າ %1$d ທີ່ຕ້ອງແປງເປັນຮູບແບບໃໝ່. ຈະໃຊ້ເວລາປະມານ %2$d ວິນາທີ. ທ່ານຈະປະຢັດພື້ນທີ່ໄດ້ %3$.0f MB.</item>
-    </plurals>
     <string name="doc_notif_translating">ກຳລັງແປໄຟລ໌</string>
     <string name="doc_notif_translated">ແປໄຟລ໌ສຳເລັດແລ້ວ</string>
     <string name="doc_notif_phase_text">ຂໍ້ຄວາມ %1$d%%</string>
@@ -202,8 +194,6 @@
     <string name="howto_docs_body">ເປີດແທັບເອກະສານເພື່ອແປຮູບພາບ ຫຼື ໄຟລ໌ EPUB, PDF ແລະ TXT.</string>
     <string name="howto_dict_title">ຄົ້ນຫາວັດຈະນານຸກົມ</string>
     <string name="howto_dict_body">ກົດຄ້າງທີ່ຄຳສັບໃດໜຶ່ງ, ແລ້ວເລືອກ \"ວັດຈະນານຸກົມ\" ເພື່ອເບິ່ງຄວາມໝາຍ. ຫຼື ແຕະປຸ່ມວັດຈະນານຸກົມ ແລ້ວແຕະຄຳສັບທີ່ຕ້ອງການ. ຂໍ້ມູນມາຈາກ Wiktionary.</string>
-    <string name="howto_alt_title">ເລືອກຄຳສັບທາງເລືອກ</string>
-    <string name="howto_alt_body">ແຕະປຸ່ມທາງເລືອກ, ແລ້ວແຕະຄຳສັບໃດໜຶ່ງເພື່ອປ່ຽນ. ລະບົບອາດຈະໃຫ້ຄຳສັບອື່ນໆ ຫຼື ທ່ານສາມາດພິມເອງໄດ້. ສ່ວນທີ່ເຫຼືອຂອງປະໂຫຍກຈະຖືກແປໃໝ່ໃຫ້ເຂົ້າກັນ.</string>
     <string name="howto_voice_title">ປ່ຽນສຽງ ຫຼື ຄວາມໄວ</string>
     <string name="howto_voice_body">ກົດຄ້າງທີ່ປຸ່ມຫຼິ້ນເພື່ອເລືອກສຽງອື່ນ ຫຼື ປັບຄວາມໄວການອ່ານ.</string>
     <string name="feature_translation">ການແປ</string>
@@ -236,12 +226,6 @@
     <string name="a11y_translation_output">ຜົນການແປ</string>
     <string name="a11y_output_textview">ບ່ອນສະແດງຂໍ້ຄວາມຜົນລັດ</string>
     <string name="a11y_copy_translation">ສຳເນົາຄຳແປ</string>
-    <string name="a11y_alternatives_mode_on">ອອກຈາກໂໝດທາງເລືອກ</string>
-    <string name="a11y_alternatives_mode_off">ໂໝດທາງເລືອກ: ແຕະທີ່ຄຳສັບເພື່ອເບິ່ງຄຳແປອື່ນໆ</string>
-    <string name="a11y_close_alternatives">ປິດທາງເລືອກ</string>
-    <string name="alt_custom_entry">ພິມເອງ…</string>
-    <string name="alt_custom_label">ຄຳສັບຂອງທ່ານ</string>
-    <string name="alt_custom_preview_label">ຕົວຢ່າງ</string>
     <string name="a11y_dictionary_mode_on">ອອກຈາກໂໝດວັດຈະນານຸກົມ</string>
     <string name="a11y_dictionary_mode_off">ໂໝດວັດຈະນານຸກົມ: ແຕະທີ່ຄຳສັບເພື່ອຄົ້ນຫາ</string>
     <string name="a11y_source_document">ເອກະສານ</string>

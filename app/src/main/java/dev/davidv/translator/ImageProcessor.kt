@@ -26,12 +26,7 @@ import android.util.Log
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 
-class ImageProcessor(
-  private val context: Context,
-  private val catalogRepository: CatalogRepository,
-) {
-  fun loadCatalog(): LanguageCatalog = catalogRepository.catalog.value
-
+class ImageProcessor(private val context: Context) {
   fun loadBitmapFromUri(uri: Uri): Bitmap =
     context.contentResolver.openInputStream(uri)?.use { inputStream ->
       BitmapFactory.decodeStream(inputStream)

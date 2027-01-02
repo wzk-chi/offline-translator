@@ -99,11 +99,11 @@ import dev.davidv.translator.LanguageMetadata
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.LanguageStateManager
 import dev.davidv.translator.R
+import dev.davidv.translator.VoxModel
 import dev.davidv.translator.SettingsManager
 import dev.davidv.translator.encodeVoiceOverride
 import dev.davidv.translator.inFlightProgress
 import dev.davidv.translator.languageNameComparator
-import dev.davidv.translator.languageExtras
 import dev.davidv.translator.localizedName
 import dev.davidv.translator.parseVoiceOverride
 import dev.davidv.translator.prioritize
@@ -618,7 +618,24 @@ internal data class LanguageAssetRow(
   val asrInstalled: Boolean get() = asrVisible && availability.asrFiles
   val searchText = listOf(name, language.displayName, language.shortDisplayName, language.code).joinToString(" ").lowercase()
   val sizeLabel = formatSize(coreSizeBytes + (dictionaryInfo?.size ?: 0L) + ttsSizeBytes + asrSizeBytes)
-  private val visibleFeatureCount = listOf(hasCoreAssets, dictionaryVisible, ttsVisible, asrVisible).count { it }
+  val options = buildMap {
+    if (asrVisible) put(Feature.ASR, R.string.feature_asr)
+    if (ttsVisible) put(Feature.TTS, R.string.feature_tts)
+    if (dictionaryVisible) put(Feature.DICTIONARY, R.string.feature_dictionary)
+  }
+
+  fun downloads(catalog: LanguageCatalog, features: Set<Feature> = options.keys + Feature.CORE): List<DownloadRequest> =
+    buildList {
+      if (features.isEmpty()) return@buildList
+      add(DownloadRequest.Core(language))
+      if (dictionaryVisible && !dictionaryInstalled && Feature.DICTIONARY in features) add(DownloadRequest.Dictionary(language))
+      if (asrVisible && !asrInstalled && Feature.ASR in features) add(DownloadRequest.Asr(language))
+      if (ttsVisible && !ttsInstalled && Feature.TTS in features) {
+        catalog.defaultTtsPackIdForLanguage(language.code)?.let { add(DownloadRequest.Tts(language, it)) }
+      }
+    }
+
+  private val visibleFeatureCount = options.size + if (hasCoreAssets) 1 else 0
   val installedFeatures: Set<Feature> =
     setOfNotNull(
       Feature.CORE.takeIf { coreInstalled },
@@ -636,41 +653,38 @@ internal data class AssetIndex(
   val repairBytes: Long,
 )
 
-internal suspend fun buildAssetIndex(catalog: LanguageCatalog, locale: Locale, includeTextOnly: Boolean = false): AssetIndex =
+internal suspend fun buildAssetRows(catalog: LanguageCatalog, locale: Locale, forSetup: Boolean = false): List<LanguageAssetRow> =
   withContext(Dispatchers.Default) {
-    val rows =
-      catalog.languageRows
-        .mapNotNull { entry ->
-          ensureActive()
-          val language = entry.language
-          if (includeTextOnly && !uniffi.bindings.voxSupportsLanguage(language.code)) return@mapNotNull null
-          val availability = entry.availability
-          val dictInfo = catalog.dictionaryInfoFor(language)
-          val hasCoreAssets = catalog.availableOcrEngines(language.code).isNotEmpty()
-          val dictionaryVisible = dictInfo != null
-          val ttsVisible = catalog.hasTtsVoices(language.code)
-          val asrVisible = catalog.hasSpeechModel(language.code)
-          if (!includeTextOnly && !hasCoreAssets && !dictionaryVisible && !ttsVisible && !asrVisible) {
-            null
-          } else {
-            LanguageAssetRow(
-              language = language,
-              name = language.localizedName(locale),
-              hasPpocr = availability.ocrFiles,
-              availability = availability,
-              dictionaryInfo = dictInfo,
-              hasCoreAssets = hasCoreAssets,
-              dictionaryVisible = dictionaryVisible,
-              ttsVisible = ttsVisible,
-              asrVisible = asrVisible,
-              coreSizeBytes = if (hasCoreAssets) catalog.sizeBytesForFeature(language.code, Feature.CORE) else 0L,
-              ttsSizeBytes = if (ttsVisible) catalog.sizeBytesForFeature(language.code, Feature.TTS) else 0L,
-              asrSizeBytes = if (asrVisible) catalog.sizeBytesForFeature(language.code, Feature.ASR) else 0L,
-            )
-          }
-        }.sortedWith(compareBy(languageNameComparator(locale)) { it.name })
-    val repair = catalog.planRepair()
-    AssetIndex(catalog, rows, if (repair.tasks.isEmpty()) 0L else repair.totalSize.toLong())
+    catalog.languageRows
+      .mapNotNull { entry ->
+        ensureActive()
+        val language = entry.language
+        if (forSetup && language.code !in VoxModel.languages) return@mapNotNull null
+        val availability = entry.availability
+        val dictInfo = catalog.dictionaryInfoFor(language)
+        val hasCoreAssets = !forSetup && catalog.availableOcrEngines(language.code).isNotEmpty()
+        val dictionaryVisible = dictInfo != null
+        val ttsVisible = catalog.hasTtsVoices(language.code)
+        val asrVisible = catalog.hasSpeechModel(language.code)
+        if (!forSetup && !hasCoreAssets && !dictionaryVisible && !ttsVisible && !asrVisible) {
+          null
+        } else {
+          LanguageAssetRow(
+            language = language,
+            name = language.localizedName(locale),
+            hasPpocr = availability.ocrFiles,
+            availability = availability,
+            dictionaryInfo = dictInfo,
+            hasCoreAssets = hasCoreAssets,
+            dictionaryVisible = dictionaryVisible,
+            ttsVisible = ttsVisible,
+            asrVisible = asrVisible,
+            coreSizeBytes = if (hasCoreAssets) catalog.sizeBytesForFeature(language.code, Feature.CORE) else 0L,
+            ttsSizeBytes = if (!forSetup && ttsVisible) catalog.sizeBytesForFeature(language.code, Feature.TTS) else 0L,
+            asrSizeBytes = if (!forSetup && asrVisible) catalog.sizeBytesForFeature(language.code, Feature.ASR) else 0L,
+          )
+        }
+      }.sortedWith(compareBy(languageNameComparator(locale)) { it.name })
   }
 
 private data class AssetUpgrades(
@@ -753,7 +767,9 @@ fun LanguageAssetManagerScreen(
   // Keep the previous list on screen during refresh. A cancelled producer cannot publish stale rows.
   val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
   val assetIndex by produceState<AssetIndex?>(null, catalog, locale) {
-    value = buildAssetIndex(catalog, locale)
+    val rows = buildAssetRows(catalog, locale)
+    val repair = withContext(Dispatchers.Default) { catalog.planRepair() }
+    value = AssetIndex(catalog, rows, if (repair.tasks.isEmpty()) 0L else repair.totalSize.toLong())
   }
   val allRows = assetIndex?.rows.orEmpty()
   val normalizedFilter = filterQuery.trim().lowercase()
@@ -800,7 +816,7 @@ fun LanguageAssetManagerScreen(
 
       if (ppocrModelUpgrade.languages.isNotEmpty()) {
         UpgradeCard(
-          text = stringResource(R.string.hy_resource_update),
+          text = stringResource(R.string.vox_resource_update),
           totalBytes = ppocrModelUpgrade.totalBytes,
           isDownloading = DownloadId.OcrUpgrade(PPOCR_ENGINE) in activeTasks,
           onDownload = {
@@ -895,8 +911,7 @@ fun LanguageAssetManagerScreen(
               downloadManager.cancel(DownloadId.Asr(row.language))
             },
             onDownloadAll = {
-              catalog.languageExtras(row.language, setOf(Feature.CORE, Feature.ASR, Feature.TTS, Feature.DICTIONARY))
-                .forEach(downloadManager::enqueue)
+              downloadManager.enqueueAll(row.downloads(catalog))
             },
             onDeleteAll = { languageStateManager.deleteFeatures(row.language, row.installedFeatures) },
             onCancelAll = {

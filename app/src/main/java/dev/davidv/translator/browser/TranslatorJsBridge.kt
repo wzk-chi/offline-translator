@@ -20,6 +20,7 @@ package dev.davidv.translator.browser
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Base64OutputStream
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -27,6 +28,7 @@ import dev.davidv.translator.Language
 import dev.davidv.translator.OverlaySource
 import dev.davidv.translator.TranslationCoordinator
 import dev.davidv.translator.TranslationService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,17 +156,15 @@ class TranslatorJsBridge(
   ) {
     if (token != bridgeToken) return
     Log.d("TranslatorJsBridge", "translateImage requestId=$requestId payload=${dataUri.length}B")
-    scope.launch {
+    scope.launch(Dispatchers.Default) {
       val output =
-        if (dataUri.isEmpty()) {
+        try {
+          translateImageDataUri(dataUri)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w("TranslatorJsBridge", "translateImage failed", e)
           ""
-        } else {
-          try {
-            translateImageDataUri(dataUri)
-          } catch (t: Throwable) {
-            Log.w("TranslatorJsBridge", "translateImage failed", t)
-            ""
-          }
         }
       Log.d("TranslatorJsBridge", "translateImage requestId=$requestId result=${output.length}B")
       resolveRawOnJs(requestId, output, nonce)
@@ -177,31 +177,34 @@ class TranslatorJsBridge(
     if (comma < 0) return ""
     val header = dataUri.substring(5, comma)
     if (!header.contains("base64")) return ""
-    val bytes =
-      withContext(Dispatchers.Default) {
-        Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
-      }
+    val bytes = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return ""
     val result =
-      translationCoordinator.translateImageWithOverlay(
-        source =
-          when (val selected = source) {
-            BrowserSource.Auto -> OverlaySource.Auto(readingOrder = null)
-            is BrowserSource.Fixed -> OverlaySource.Fixed(selected.language)
-          },
-        to = targetLanguage,
-        finalBitmap = bitmap,
-      )
-    if (!bitmap.isRecycled) bitmap.recycle()
-    if (result == null) return ""
-    return withContext(Dispatchers.Default) { encodeBitmapAsDataUri(result.correctedBitmap) }
-  }
+      try {
+        translationCoordinator.translateImageWithOverlay(
+          source =
+            when (val selected = source) {
+              BrowserSource.Auto -> OverlaySource.Auto(readingOrder = null)
+              is BrowserSource.Fixed -> OverlaySource.Fixed(selected.language)
+            },
+          to = targetLanguage,
+          finalBitmap = bitmap,
+        )
+      } finally {
+        bitmap.recycle()
+      } ?: return ""
 
-  private fun encodeBitmapAsDataUri(bitmap: Bitmap): String {
-    val baos = ByteArrayOutputStream()
-    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos)
-    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-    return "data:image/jpeg;base64,$b64"
+    val output = result.correctedBitmap
+    return try {
+      val encoded = ByteArrayOutputStream()
+      encoded.write("data:image/jpeg;base64,".toByteArray())
+      Base64OutputStream(encoded, Base64.NO_WRAP).use { stream ->
+        check(output.compress(Bitmap.CompressFormat.JPEG, 90, stream))
+      }
+      encoded.toString("US-ASCII")
+    } finally {
+      output.recycle()
+    }
   }
 
   private fun mapMixedTextsToInputOrder(

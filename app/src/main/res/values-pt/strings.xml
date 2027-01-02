@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">Falha no reconhecimento de texto</string>
     <string name="ocr_models_missing">Os modelos de reconhecimento de texto estão ausentes. Abra Gerenciar idiomas no app para reparar.</string>
     <string name="assistant_set_source_live">Defina um idioma de origem padrão nas Configurações para usar a tradução de tela ao vivo.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Atualizando modelos de fala</string>
-    <string name="migration_accept_convert">Aceitar e converter</string>
-    <string name="migration_delete_all">Excluir tudo em vez disso</string>
-    <string name="migration_converting">Convertendo %1$d de %2$d</string>
-    <string name="migration_optimizing">Otimizando modelos</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Você tem %1$d modelo de conversão de texto em fala para converter para um novo formato. Levará aproximadamente %2$d segundos. Você vai economizar %3$.0f MB de espaço em disco.</item>
-        <item quantity="other">Você tem %1$d modelos de conversão de texto em fala para converter para um novo formato. Levará aproximadamente %2$d segundos. Você vai economizar %3$.0f MB de espaço em disco.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Traduzindo arquivo</string>
     <string name="doc_notif_translated">Arquivo traduzido</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">Abra a aba Documentos para traduzir arquivos EPUB, PDF e TXT.</string>
     <string name="howto_dict_title">Consulta no dicionário</string>
     <string name="howto_dict_body">Pressione e segure qualquer palavra de uma tradução para ver sua definição. Dados obtidos do Wiktionary.</string>
-    <string name="howto_alt_title">Escolher palavras alternativas</string>
-    <string name="howto_alt_body">Toque no botão de alternativas e depois toque em qualquer palavra para substituí-la. O modelo pode oferecer algumas alternativas; caso contrário, você pode digitar a sua. O restante da frase é traduzido novamente para combinar.</string>
     <string name="howto_voice_title">Alterar voz ou velocidade</string>
     <string name="howto_voice_body">Pressione e segure o botão de reprodução para escolher outra voz ou ajustar a velocidade de reprodução.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">Resultado da tradução</string>
     <string name="a11y_output_textview">Texto de saída</string>
     <string name="a11y_copy_translation">Copiar tradução</string>
-    <string name="a11y_alternatives_mode_on">Sair do modo de alternativas</string>
-    <string name="a11y_alternatives_mode_off">Modo de alternativas: toque em uma palavra para ver outras traduções</string>
-    <string name="a11y_close_alternatives">Fechar alternativas</string>
-    <string name="alt_custom_entry">Digite a sua…</string>
-    <string name="alt_custom_label">Sua palavra</string>
-    <string name="alt_custom_preview_label">Pré-visualização</string>
     <string name="a11y_dictionary_mode_on">Sair do modo dicionário</string>
     <string name="a11y_dictionary_mode_off">Modo dicionário: toque em uma palavra para consultá-la</string>
     <string name="a11y_source_document">Documento</string>

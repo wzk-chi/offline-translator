@@ -20,10 +20,10 @@ package dev.davidv.translator
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.bindings.PackInstallation
 import uniffi.translator.DownloadEncoding
@@ -49,7 +49,7 @@ private fun ensureDirectory(dir: File) {
 }
 
 // The catalog session owns staging and commit; this only fetches bytes into the targets it hands out.
-class PackInstaller(
+internal class PackInstaller(
   private val catalogRepository: CatalogRepository,
 ) {
   // Plans can share files (every TTS voice depends on the espeak pack). Each file is fetched by
@@ -61,12 +61,12 @@ class PackInstaller(
     catalogRepository.discardAbandonedInstalls()
   }
 
-  internal suspend fun installPlan(
+  suspend fun installPlan(
     plan: DownloadPlan,
     download: LanguageDownload?,
     onProgress: (Long) -> Unit,
-  ) {
-    val installation = withContext(Dispatchers.IO) { catalogRepository.beginInstall(plan) }
+  ) = withContext(Dispatchers.IO) {
+    val installation = catalogRepository.beginInstall(plan)
     val done = Job()
     val earlierOwners =
       synchronized(fileOwners) {
@@ -78,17 +78,16 @@ class PackInstaller(
       }
     try {
       coroutineScope {
-        earlierOwners
-          .map { (task, owner) ->
-            async {
-              // join rather than await: the owner failing or being cancelled must not end this run;
-              // install then fetches the file itself.
-              owner?.join()
-              install(task, installation, onProgress)
-            }
-          }.awaitAll()
+        for ((task, owner) in earlierOwners) {
+          launch {
+            // A cancelled or failed owner leaves this run free to fetch the file.
+            owner?.join()
+            install(task, installation, onProgress)
+          }
+        }
       }
-      withContext(Dispatchers.IO) { catalogRepository.commitInstall(installation, download) }
+      ensureActive()
+      catalogRepository.commitInstall(installation, download)
     } finally {
       synchronized(fileOwners) { fileOwners.values.removeAll { it === done } }
       done.complete()
@@ -109,7 +108,7 @@ class PackInstaller(
       return
     }
     val reported =
-      when (val target = withContext(Dispatchers.IO) { installation.stageTarget(task) }) {
+      when (val target = installation.stageTarget(task)) {
         is StageTarget.File -> download(task.url, File(target.path), target.encoding, expected, onProgress)
         is StageTarget.Zip -> {
           val archive = File(target.archivePath)
@@ -118,8 +117,9 @@ class PackInstaller(
           reported
         }
       }
-    withContext(Dispatchers.IO) { installation.markStaged(task) }
-    onProgress(max(0L, expected - reported))
+    currentCoroutineContext().ensureActive()
+    installation.markStaged(task)
+    if (reported < expected) onProgress(expected - reported)
     Log.i(TAG, "Staged ${task.packId}:${task.installPath} from ${task.url}")
   }
 
@@ -127,7 +127,7 @@ class PackInstaller(
     url: String,
     target: File,
   ) {
-    download(url, target, DownloadEncoding.IDENTITY, expectedBytes = 0L) {}
+    withContext(Dispatchers.IO) { download(url, target, DownloadEncoding.IDENTITY, expectedBytes = 0L) {} }
   }
 
   // Returns the bytes reported through onProgress, capped at expectedBytes when it is known.
@@ -137,48 +137,52 @@ class PackInstaller(
     encoding: DownloadEncoding,
     expectedBytes: Long,
     onProgress: (Long) -> Unit,
-  ): Long =
-    withContext(Dispatchers.IO) {
-      target.parentFile?.let(::ensureDirectory)
-      val tempFile = File(target.parentFile, "${target.name}.tmp")
-      try {
-        val connection = URL(url).openConnection()
-        val progress = ProgressReporter(expectedBytes, onProgress)
-        connection.getInputStream().use { raw ->
-          val counted = CountingInputStream(raw, progress::advance)
-          val decoded = if (encoding == DownloadEncoding.GZIP) GZIPInputStream(counted) else counted
-          decoded.use { input ->
-            tempFile.outputStream().use { output ->
-              val buffer = ByteArray(COPY_BUFFER_BYTES)
-              while (true) {
-                ensureActive()
-                val read = input.read(buffer)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-              }
-            }
-          }
+  ): Long {
+    target.parentFile?.let(::ensureDirectory)
+    val tempFile = File(target.parentFile, "${target.name}.tmp")
+    try {
+      val connection = URL(url).openConnection()
+      val progress = ProgressReporter(expectedBytes, onProgress)
+      connection.getInputStream().use { raw ->
+        val counted = CountingInputStream(raw, progress::advance)
+        val decoded = if (encoding == DownloadEncoding.GZIP) GZIPInputStream(counted, COPY_BUFFER_BYTES) else counted
+        decoded.use { input ->
+          copyFile(input, tempFile, ByteArray(COPY_BUFFER_BYTES))
         }
-        progress.flush()
-        if (!tempFile.renameTo(target)) {
-          throw IOException("Failed to move $tempFile to $target")
-        }
-        progress.reported
-      } finally {
-        tempFile.delete()
+      }
+      currentCoroutineContext().ensureActive()
+      progress.flush()
+      if (!tempFile.renameTo(target)) {
+        throw IOException("Failed to move $tempFile to $target")
+      }
+      return progress.reported
+    } finally {
+      tempFile.delete()
+    }
+  }
+  private suspend fun copyFile(input: InputStream, file: File, buffer: ByteArray) {
+    val context = currentCoroutineContext()
+    file.outputStream().use { output ->
+      while (true) {
+        context.ensureActive()
+        val read = input.read(buffer)
+        if (read == -1) break
+        output.write(buffer, 0, read)
       }
     }
+  }
 
   // ZipInputStream takes entry names as given, so a name like ../x would land outside unpackDir.
   private suspend fun unzip(
     archive: File,
     unpackDir: File,
-  ) = withContext(Dispatchers.IO) {
+  ) {
     val root = unpackDir.canonicalFile
+    val buffer = ByteArray(COPY_BUFFER_BYTES)
     ZipInputStream(archive.inputStream().buffered()).use { input ->
       var entry = input.nextEntry
       while (entry != null) {
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         val output = File(root, entry.name).canonicalFile
         if (!output.path.startsWith(root.path + File.separator)) {
           throw IOException("Zip entry ${entry.name} escapes $root")
@@ -187,7 +191,7 @@ class PackInstaller(
           ensureDirectory(output)
         } else {
           output.parentFile?.let(::ensureDirectory)
-          output.outputStream().use { input.copyTo(it, COPY_BUFFER_BYTES) }
+          copyFile(input, output, buffer)
         }
         entry = input.nextEntry
       }

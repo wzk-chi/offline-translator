@@ -160,18 +160,6 @@
     <string name="assistant_ocr_failed">Ошибка распознавания текста</string>
     <string name="ocr_models_missing">Модели распознавания текста отсутствуют. Откройте управление языками в приложении, чтобы восстановить их.</string>
     <string name="assistant_set_source_live">Задайте язык оригинала по умолчанию в Настройках, чтобы использовать перевод экрана вживую.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Обновление моделей речи</string>
-    <string name="migration_accept_convert">Принять и преобразовать</string>
-    <string name="migration_delete_all">Удалить всё вместо этого</string>
-    <string name="migration_converting">Преобразование %1$d из %2$d</string>
-    <string name="migration_optimizing">Оптимизация моделей</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">У вас %1$d модель синтеза речи для преобразования в новый формат. Это займёт примерно %2$d секунд. Вы освободите %3$.0f MB места на диске.</item>
-        <item quantity="few">У вас %1$d модели синтеза речи для преобразования в новый формат. Это займёт примерно %2$d секунд. Вы освободите %3$.0f MB места на диске.</item>
-        <item quantity="many">У вас %1$d моделей синтеза речи для преобразования в новый формат. Это займёт примерно %2$d секунд. Вы освободите %3$.0f MB места на диске.</item>
-        <item quantity="other">У вас %1$d модели синтеза речи для преобразования в новый формат. Это займёт примерно %2$d секунд. Вы освободите %3$.0f MB места на диске.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Перевод файла</string>
     <string name="doc_notif_translated">Файл переведён</string>
@@ -218,8 +206,6 @@
     <string name="howto_docs_body">Откройте вкладку «Документы», чтобы переводить файлы EPUB, PDF и TXT.</string>
     <string name="howto_dict_title">Поиск в словаре</string>
     <string name="howto_dict_body">Удерживайте любое слово в переводе, чтобы увидеть его определение. Данные из Wiktionary.</string>
-    <string name="howto_alt_title">Выбор альтернативных слов</string>
-    <string name="howto_alt_body">Нажмите кнопку альтернатив, затем нажмите на любое слово, чтобы заменить его. Модель может предложить несколько вариантов; если нет, вы можете ввести свой. Остальная часть предложения будет переведена заново с учётом замены.</string>
     <string name="howto_voice_title">Изменить голос или скорость</string>
     <string name="howto_voice_body">Удерживайте кнопку воспроизведения, чтобы выбрать другой голос или изменить скорость воспроизведения.</string>
     <!-- feature row labels -->
@@ -252,12 +238,6 @@
     <string name="a11y_translation_output">Результат перевода</string>
     <string name="a11y_output_textview">Поле перевода</string>
     <string name="a11y_copy_translation">Копировать перевод</string>
-    <string name="a11y_alternatives_mode_on">Выйти из режима альтернатив</string>
-    <string name="a11y_alternatives_mode_off">Режим альтернатив: нажмите на слово, чтобы увидеть другие варианты перевода</string>
-    <string name="a11y_close_alternatives">Закрыть альтернативы</string>
-    <string name="alt_custom_entry">Ввести своё…</string>
-    <string name="alt_custom_label">Ваше слово</string>
-    <string name="alt_custom_preview_label">Предпросмотр</string>
     <string name="a11y_dictionary_mode_on">Выйти из режима словаря</string>
     <string name="a11y_dictionary_mode_off">Режим словаря: нажмите на слово, чтобы найти его</string>
     <string name="a11y_source_document">Документ</string>

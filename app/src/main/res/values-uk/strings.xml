@@ -164,18 +164,6 @@
     <string name="assistant_ocr_failed">Не вдалося розпізнати текст</string>
     <string name="ocr_models_missing">Моделі розпізнавання тексту відсутні. Відкрийте керування мовами в застосунку, щоб відновити їх.</string>
     <string name="assistant_set_source_live">Задай мову оригіналу за замовчуванням у Налаштуваннях, щоб користуватися перекладом екрана наживо.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Оновлення голосових моделей</string>
-    <string name="migration_accept_convert">Прийняти й конвертувати</string>
-    <string name="migration_delete_all">Натомість видалити все</string>
-    <string name="migration_converting">Конвертування %1$d з %2$d</string>
-    <string name="migration_optimizing">Оптимізація моделей</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">У тебе є %1$d голосова модель, яку потрібно конвертувати в новий формат. Це займе приблизно %2$d секунд. Ти звільниш %3$.0f MB місця на диску.</item>
-        <item quantity="few">У тебе є %1$d голосові моделі, які потрібно конвертувати в новий формат. Це займе приблизно %2$d секунд. Ти звільниш %3$.0f MB місця на диску.</item>
-        <item quantity="many">У тебе є %1$d голосових моделей, які потрібно конвертувати в новий формат. Це займе приблизно %2$d секунд. Ти звільниш %3$.0f MB місця на диску.</item>
-        <item quantity="other">У тебе є %1$d голосової моделі, яку потрібно конвертувати в новий формат. Це займе приблизно %2$d секунд. Ти звільниш %3$.0f MB місця на диску.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Переклад файлу</string>
     <string name="doc_notif_translated">Файл перекладено</string>
@@ -222,8 +210,6 @@
     <string name="howto_docs_body">Відкрий вкладку «Документи», щоб перекладати зображення або файли EPUB, PDF і TXT.</string>
     <string name="howto_dict_title">Пошук у словнику</string>
     <string name="howto_dict_body">Утримуй будь-яке слово в перекладі, щоб побачити його визначення. Дані з Wiktionary.</string>
-    <string name="howto_alt_title">Вибір альтернативних слів</string>
-    <string name="howto_alt_body">Торкнися кнопки альтернатив, а потім торкнися будь-якого слова, щоб замінити його. Модель може запропонувати кілька варіантів, а якщо ні, ти можеш ввести свій. Решта речення перекладається заново, щоб узгодитися із заміною.</string>
     <string name="howto_voice_title">Зміни голос або швидкість</string>
     <string name="howto_voice_body">Утримуй кнопку відтворення, щоб вибрати інший голос або змінити швидкість відтворення.</string>
     <!-- feature row labels -->
@@ -258,12 +244,6 @@
     <string name="a11y_translation_output">Результат перекладу</string>
     <string name="a11y_output_textview">Поле перекладу</string>
     <string name="a11y_copy_translation">Копіювати переклад</string>
-    <string name="a11y_alternatives_mode_on">Вийти з режиму альтернатив</string>
-    <string name="a11y_alternatives_mode_off">Режим альтернатив: торкнися слова, щоб побачити інші переклади</string>
-    <string name="a11y_close_alternatives">Закрити альтернативи</string>
-    <string name="alt_custom_entry">Введи своє…</string>
-    <string name="alt_custom_label">Твоє слово</string>
-    <string name="alt_custom_preview_label">Попередній перегляд</string>
     <string name="a11y_dictionary_mode_on">Вийти з режиму словника</string>
     <string name="a11y_dictionary_mode_off">Режим словника: торкнися слова, щоб знайти його</string>
     <string name="a11y_source_document">Документ</string>

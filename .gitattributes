@@ -2,6 +2,5 @@
 app/src/main/assets/index.json linguist-generated=true
 app/src/main/java/uniffi/bindings/bindings.kt linguist-generated=true
 app/src/main/java/uniffi/translator/translator.kt linguist-generated=true
-app/src/main/bindings/hy/prepare.sh text eol=lf
-app/src/main/bindings/hy/translator.patch text eol=lf
-app/src/main/bindings/hy/q2_0c.patch text eol=lf
+app/src/main/bindings/vox/prepare.sh text eol=lf
+app/src/main/bindings/vox/translator.patch text eol=lf

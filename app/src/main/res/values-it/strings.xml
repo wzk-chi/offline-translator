@@ -153,16 +153,6 @@
     <string name="assistant_ocr_failed">Riconoscimento del testo non riuscito</string>
     <string name="ocr_models_missing">Mancano i modelli di riconoscimento del testo. Apri Gestisci lingue nell\'app per ripararli.</string>
     <string name="assistant_set_source_live">Imposta una lingua di partenza predefinita nelle Impostazioni per usare la traduzione dello schermo in tempo reale.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Aggiornamento dei modelli vocali</string>
-    <string name="migration_accept_convert">Accetta e converti</string>
-    <string name="migration_delete_all">Elimina tutto invece</string>
-    <string name="migration_converting">Conversione di %1$d su %2$d</string>
-    <string name="migration_optimizing">Ottimizzazione dei modelli</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Hai %1$d modello di sintesi vocale da convertire in un nuovo formato. Richiederà circa %2$d secondi. Risparmierai %3$.0f MB di spazio su disco.</item>
-        <item quantity="other">Hai %1$d modelli di sintesi vocale da convertire in un nuovo formato. Richiederà circa %2$d secondi. Risparmierai %3$.0f MB di spazio su disco.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Traduzione del file in corso</string>
     <string name="doc_notif_translated">File tradotto</string>
@@ -228,8 +218,6 @@
     <string name="feature_unavailable_tts">Sintetizzatore vocale non disponibile, scaricalo dalla pagina di gestione delle lingue</string>
     <string name="feature_unavailable_dictionary">Dizionario non disponibile, scaricalo dalla pagina di gestione delle lingue</string>
     <string name="image_crop_action">Taglia</string>
-    <string name="howto_alt_title">Scegli parole alternative</string>
-    <string name="howto_alt_body">Tocca il pulsante delle alternative, quindi tocca qualsiasi parola per sostituirla. Il modello può fornire alcune alternative, altrimenti puoi scegliere la tua. Il resto della frase si ritraduce per corrispondere.</string>
     <string name="a11y_cancel">Annulla</string>
     <string name="a11y_region_reset">Ripristina schermo intero</string>
     <string name="a11y_region_confirm">Conferma regione</string>
@@ -244,12 +232,6 @@
     <string name="a11y_translation_output">Output traduzione</string>
     <string name="a11y_output_textview">Testo di output</string>
     <string name="a11y_copy_translation">Copia traduzione</string>
-    <string name="a11y_alternatives_mode_on">Esci da modalità alternativa</string>
-    <string name="a11y_alternatives_mode_off">Modalità alternativa: tocca una parola per vedere altre traduzioni</string>
-    <string name="a11y_close_alternatives">Chiudi alternative</string>
-    <string name="alt_custom_entry">Scrivi la tua…</string>
-    <string name="alt_custom_label">La tua parola</string>
-    <string name="alt_custom_preview_label">Anteprima</string>
     <string name="a11y_dictionary_mode_on">Esci da modalità dizionario</string>
     <string name="a11y_dictionary_mode_off">Modalità dizionario: tocca una parola per cercarla</string>
     <string name="a11y_source_document">Documento</string>

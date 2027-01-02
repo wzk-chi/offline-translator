@@ -74,10 +74,9 @@ fun launchAppEffects(
 ) {
   val settings = settingsManager.settings
 
-  // Resolve legacy Auto preferences once a usable language pair is installed.
   scope.launch {
     catalogRepository.catalog
-      .map(LanguageAvailabilityState::of)
+      .map { it.availability }
       .filter { it.hasLanguages }
       .collect { availability ->
         settingsManager.update { current -> usableDefaults(current, availability) }
@@ -192,7 +191,6 @@ internal fun usableDefaults(
     settings.defaultTargetLanguageCode.takeIf { it in targets }
       ?: "en".takeIf { it in targets }
       ?: checkNotNull(targets.firstOrNull()) { "installed languages offer no target" }
-  // English pivots every pair, so any source other than the target reaches it.
   val sourceCode =
     settings.defaultSource.fixedCode?.takeIf { it in sources && it != target }
       ?: sources.first { it != target }

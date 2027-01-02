@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">Texterkennung fehlgeschlagen</string>
     <string name="ocr_models_missing">Texterkennungsmodelle fehlen. Öffne die Sprachverwaltung in der App, um sie zu reparieren.</string>
     <string name="assistant_set_source_live">Lege in den Einstellungen eine Standard-Quellsprache fest, um die Live-Bildschirmübersetzung zu nutzen.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Sprachmodelle werden aktualisiert</string>
-    <string name="migration_accept_convert">Annehmen und umwandeln</string>
-    <string name="migration_delete_all">Stattdessen alle löschen</string>
-    <string name="migration_converting">%1$d von %2$d wird umgewandelt</string>
-    <string name="migration_optimizing">Modelle werden optimiert</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Du hast %1$d Sprachausgabe-Modell, das in ein neues Format umgewandelt werden muss. Es dauert etwa %2$d Sekunden. Du sparst %3$.0f MB Speicherplatz.</item>
-        <item quantity="other">Du hast %1$d Sprachausgabe-Modelle, die in ein neues Format umgewandelt werden müssen. Es dauert etwa %2$d Sekunden. Du sparst %3$.0f MB Speicherplatz.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Datei wird übersetzt</string>
     <string name="doc_notif_translated">Datei übersetzt</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">Öffne den Tab Dokumente, um Bilder, EPUB-, PDF- und TXT-Dateien zu übersetzen.</string>
     <string name="howto_dict_title">Wörterbuch nachschlagen</string>
     <string name="howto_dict_body">Drücke lange auf ein beliebiges Wort und wähle dann „Wörterbuch“, um dessen Definition anzuzeigen. Alternativ kannst du auf die Schaltfläche für das Wörterbuch tippen und anschließend ein beliebiges Wort auswählen. Die Daten von Wiktionary.</string>
-    <string name="howto_alt_title">Alternative Wörter wählen</string>
-    <string name="howto_alt_body">Tippe auf die Alternativen-Taste und dann auf ein beliebiges Wort, um es zu ersetzen. Das Modell schlägt eventuell Alternativen vor, ansonsten kannst du ein eigenes Wort eingeben. Der Rest des Satzes wird passend neu übersetzt.</string>
     <string name="howto_voice_title">Stimme oder Geschwindigkeit ändern</string>
     <string name="howto_voice_body">Drücke lange auf die Wiedergabetaste, um eine andere Stimme zu wählen oder die Wiedergabegeschwindigkeit anzupassen.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">Übersetzungsergebnis</string>
     <string name="a11y_output_textview">Ausgabetext</string>
     <string name="a11y_copy_translation">Übersetzung kopieren</string>
-    <string name="a11y_alternatives_mode_on">Alternativenmodus beenden</string>
-    <string name="a11y_alternatives_mode_off">Alternativenmodus: Tippe auf ein Wort, um andere Übersetzungen zu sehen</string>
-    <string name="a11y_close_alternatives">Alternativen schließen</string>
-    <string name="alt_custom_entry">Eigenes Wort eingeben…</string>
-    <string name="alt_custom_label">Dein Wort</string>
-    <string name="alt_custom_preview_label">Vorschau</string>
     <string name="a11y_dictionary_mode_on">Wörterbuchmodus beenden</string>
     <string name="a11y_dictionary_mode_off">Wörterbuchmodus: Tippe auf ein Wort, um es nachzuschlagen</string>
     <string name="a11y_source_document">Dokument</string>

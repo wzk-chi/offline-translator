@@ -52,8 +52,6 @@ class SamplePlayer(
   private var player: MediaPlayer? = null
   private var fetchJob: Job? = null
 
-  fun isCached(packId: String): Boolean = cacheFile(packId).exists()
-
   fun toggle(
     packId: String,
     sampleUrl: String,

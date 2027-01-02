@@ -49,9 +49,7 @@ class BubbleActivity : ComponentActivity() {
 
     setContent {
       TranslatorTheme {
-        MigrationGate(catalogRepository = app.catalogRepository) {
-          TranslatorApp(viewModel = viewModel, onClose = { finish() })
-        }
+        TranslatorApp(viewModel = viewModel, onClose = { finish() })
       }
     }
   }

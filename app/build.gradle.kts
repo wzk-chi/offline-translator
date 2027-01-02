@@ -8,6 +8,7 @@ plugins {
 }
 
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
+val bundleVox = project.findProperty("bundleVox") == "true"
 val defaultDevAbis = listOf("arm64-v8a", "x86_64")
 
 android {
@@ -30,10 +31,10 @@ android {
   sourceSets {
     getByName("main") {
       java.srcDir(layout.buildDirectory.dir("generated/source/uniffi/kotlin"))
-      jniLibs.srcDir("src/main/bindings/hy/upstream/vox-jni")
-      assets.srcDir("src/main/bindings/hy/upstream/vox-assets")
-      if (project.findProperty("bundleVox") == "true") {
-        assets.srcDir("src/main/bindings/hy/upstream/vox-bundle")
+      jniLibs.srcDir("src/main/bindings/vox/upstream/vox-jni")
+      assets.srcDir("src/main/bindings/vox/upstream/vox-assets")
+      if (bundleVox) {
+        assets.srcDir("src/main/bindings/vox/upstream/vox-bundle")
       }
     }
   }
@@ -41,6 +42,7 @@ android {
   packaging { jniLibs { useLegacyPackaging = true } }
   defaultConfig {
     applicationId = "com.wzk.translator"
+    buildConfigField("boolean", "BUNDLED_VOX", bundleVox.toString())
     minSdk = 23
     targetSdk = 36
     versionCode = 34
@@ -208,63 +210,22 @@ require(cargoProfileName == "release" || cargoProfileName == "debug") {
 }
 val cargoProfileArgs = if (cargoProfileName == "release") listOf("--release") else emptyList()
 
-fun registerCargoNdkTask(
-  name: String,
-  description: String,
-  crateDir: File,
-  abi: String,
-  outputLibs: List<String>,
-) = tasks.register<Exec>(name) {
+fun registerBindingsTask(abi: String, taskSuffix: String) = tasks.register<Exec>("buildBindings$taskSuffix") {
   group = "build"
-  this.description = description
-  inputs.file(crateDir.resolve("Cargo.toml"))
-  inputs.file(crateDir.resolve("Cargo.lock"))
-  inputs.file(crateDir.resolve(".cargo/config.toml"))
-  if (crateDir == bindingsRootDir) {
-    inputs.file(crateDir.resolve("build.rs"))
-    inputs.files(project.fileTree(crateDir.resolve("hy")) { exclude("upstream/**", "*.tar.gz") })
-  }
-  inputs.dir(crateDir.resolve("src"))
-
-  // Local-dev convenience: auto-discover any `path = "..."`
-  // dependency in Cargo.toml and watch its `src/` so editing the
-  // path-deped crate (typically translator-rs in a sibling
-  // checkout) invalidates this task without a manual cache-bust.
-  // CI uses git deps — the parsed paths don't exist there, so the
-  // inputs.dir calls are skipped and behaviour is unchanged.
-  val cargoTomlText = crateDir.resolve("Cargo.toml").readText()
-  // Matches both `path = "..."` (own-line dep) and the inline
-  // `name = { path = "..." }` form used by [patch] overrides; the
-  // leading anchor still skips commented-out lines.
-  val pathDepRegex = Regex("""(?m)^\s*(?:[A-Za-z0-9_-]+\s*=\s*\{\s*)?path\s*=\s*"([^"]+)"""")
-  pathDepRegex.findAll(cargoTomlText).forEach { match ->
-    val raw = match.groupValues[1]
-    val resolved =
-      if (File(raw).isAbsolute) File(raw) else crateDir.resolve(raw).normalize()
-    val srcDir = resolved.resolve("src")
-    if (srcDir.exists()) {
-      inputs.dir(srcDir)
-      val depCargo = resolved.resolve("Cargo.toml")
-      if (depCargo.exists()) inputs.file(depCargo)
-    }
-    resolved.resolve("crates").listFiles()?.forEach { crate ->
-      val crateSrc = crate.resolve("src")
-      if (crateSrc.exists()) {
-        inputs.dir(crateSrc)
-        val crateCargo = crate.resolve("Cargo.toml")
-        if (crateCargo.exists()) inputs.file(crateCargo)
-      }
-    }
-  }
+  description = "Build Rust bindings library for $abi"
+  inputs.files(listOf("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "build.rs").map { bindingsRootDir.resolve(it) })
+  inputs.dir(bindingsRootDir.resolve("src"))
+  // prepare.sh pins the upstream sources. Track its inputs, excluding the downloaded trees.
+  inputs.files(project.fileTree(bindingsRootDir.resolve("vox")) { exclude("upstream/**", "*.tar.gz") })
   val rustflags = cargoEncodedRustflags(abi)
   inputs.property("abi", abi)
   inputs.property("androidApi", bindingsAndroidApi)
   inputs.property("androidNdkRoot", ndk)
   inputs.property("cargoEncodedRustflags", rustflags)
   inputs.property("cargoProfile", cargoProfileName)
-  outputLibs.forEach { outputs.file(File(jniLibAbiDir(abi), it)) }
+  outputs.files(File(jniLibAbiDir(abi), "libbindings.so"), File(jniLibAbiDir(abi), "libc++_shared.so"))
 
-  workingDir = crateDir
+  workingDir = bindingsRootDir
   environment("ANDROID_NDK_ROOT", ndk)
   environment("ANDROID_NDK_HOME", ndk)
   environment("CARGO_ENCODED_RUSTFLAGS", rustflags)
@@ -293,33 +254,7 @@ fun registerCargoNdkTask(
   )
 }
 
-val abiToBindingsTask =
-  abiToTaskSuffix.mapValues { (abi, taskSuffix) ->
-    registerCargoNdkTask(
-      "buildBindings$taskSuffix",
-      "Build Rust bindings library for $abi",
-      bindingsRootDir,
-      abi,
-      listOf("libbindings.so", "libc++_shared.so"),
-    )
-  }
-
-// Load the ONNX converter separately for legacy voice migrations.
-val converterRootDir = file("src/main/model-converter")
-
-val abiToConverterTask =
-  abiToTaskSuffix.mapValues { (abi, taskSuffix) ->
-    registerCargoNdkTask(
-      "buildModelConverter$taskSuffix",
-      "Build the ONNX->MNN converter library for $abi",
-      converterRootDir,
-      abi,
-      // libc++_shared.so is produced/owned by the bindings task; this task only
-      // owns its own .so to avoid overlapping gradle outputs.
-      listOf("libmodel_converter.so"),
-    )
-  }
-
+val abiToBindingsTask = abiToTaskSuffix.mapValues { (abi, suffix) -> registerBindingsTask(abi, suffix) }
 val targetAbi = project.findProperty("targetAbi")?.toString()
 val selectedAbis =
   if (targetAbi != null) {
@@ -328,10 +263,6 @@ val selectedAbis =
     defaultDevAbis
   }
 val bindingsTasks = selectedAbis.mapNotNull { abiToBindingsTask[it] }
-val converterTasks = selectedAbis.mapNotNull { abiToConverterTask[it] }
-// Gradle's `-Pname` (without `=value`) sets the property to "" rather than "true".
-val skipModelConverter = project.findProperty("skipModelConverter")?.toString().let { it == "" || it.toBoolean() }
-
 val bindgenHostBinary = File(bindingsBindgenRootDir, "target/release/uniffi-bindgen")
 
 val buildUniffiBindgen =
@@ -384,28 +315,7 @@ val generateUniffiBindings =
 
 tasks.named("preBuild") {
   dependsOn(bindingsTasks)
-  if (!skipModelConverter) {
-    dependsOn(converterTasks)
-  }
   dependsOn(generateUniffiBindings)
-}
-
-if (skipModelConverter) {
-  // Skip even if another task in the graph still pulls in converterTasks
-  // (e.g. task creation via tasks.configureEach above).
-  converterTasks.forEach { task ->
-    task.configure { onlyIf { false } }
-  }
-  // Removing the converter task dependency alone would still package a stale
-  // libmodel_converter.so left in jniLibs by an earlier build.
-  tasks.configureEach {
-    if (name.startsWith("merge") && name.endsWith("NativeLibs")) {
-      mustRunAfter(converterTasks)
-      doFirst {
-        selectedAbis.forEach { abi -> File(jniLibAbiDir(abi), "libmodel_converter.so").delete() }
-      }
-    }
-  }
 }
 
 dependencies {

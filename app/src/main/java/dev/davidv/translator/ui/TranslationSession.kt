@@ -141,7 +141,7 @@ internal fun ConversationDraft.needsReplacementConfirmation(saved: Boolean): Boo
 internal fun LanguageAvailabilityState.translationFiles(language: Language): Pair<Boolean, Boolean>? =
   availabilityFor(language)?.let { it.hasFromEnglish to it.hasToEnglish }
 
-// Text, image and steer runs all write the same output for the same pair, so they share one
+// Text and image runs all write the same output for the same pair, so they share one
 // in-flight job: starting any of them cancels the previous one, and so does every write to the
 // selection or the input from outside the job. The exception is text that keeps changing, whose
 // runs follow each other: each has to take the pair and the text once, when it starts.
@@ -195,19 +195,17 @@ class TranslationSession(
     val imageRef: Bitmap,
     val sourceScript: Script,
     val readingOrder: ReadingOrder?,
-    // Owns the source pixels rust-side so a language switch re-renders without re-OCR or any
-    // image copy across the FFI. Null for images translated via the legacy copying path.
-    val ocrImage: uniffi.bindings.OcrImage?,
+    val ocrImage: uniffi.bindings.OcrImage,
   )
 
   private var ocrCache: OcrCacheEntry? = null
     set(value) {
-      if (field?.ocrImage !== value?.ocrImage) field?.ocrImage?.close()
+      field?.ocrImage?.close()
       field = value
     }
 
   private var translationJob: Job? = null
-  // Preserve alternatives and transliteration if the user taps back without editing.
+  // Preserve transliteration if the user taps back without editing.
   private var previousTranslation: TranslatedText? = null
 
   // A cancelled image run's cleanup can land after its replacement has started, so each run
@@ -255,6 +253,7 @@ class TranslationSession(
       }.stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
 
   init {
+    scope.coroutineContext[Job]?.invokeOnCompletion { ocrCache = null }
     scope.launch {
       var lastAvailability = languageStateManager.languageState.value
       languageStateManager.languageState.collect { availability ->
@@ -395,7 +394,6 @@ class TranslationSession(
           retranslate(selection)
         }
       }
-      is TranslatorMessage.Steer -> steer(message.forcedPrefix, selection)
     }
   }
 
@@ -488,20 +486,6 @@ class TranslationSession(
   fun shareImage() {
     val image = _input.value as? MainInput.Image ?: return
     uiEvents.send(UiEvent.ShareImage(image.display))
-  }
-
-  // Run a steer without committing it, for previewing what an alternative would
-  // produce. Returns the fully re-decoded translation (not a spliced tail).
-  suspend fun steerPreview(forcedPrefix: String): String? {
-    val selection = _selection.value as? MainSelection.Ready ?: return null
-    val source = _output.value?.source
-    if (source.isNullOrBlank()) return null
-    val version = requestVersion
-    val (from, to) = textLanguages(selection, _activeInputSide.value)
-    return when (val r = translationCoordinator.steer(from, to, source, forcedPrefix)) {
-      is TranslationResult.Success -> r.result.translated.takeIf { version == requestVersion }
-      is TranslationResult.Error -> null
-    }
   }
 
   fun release() {
@@ -721,23 +705,6 @@ class TranslationSession(
     }
   }
 
-  private fun steer(
-    forcedPrefix: String,
-    selection: MainSelection.Ready,
-  ) {
-    val source = _output.value?.source
-    if (source.isNullOrBlank()) return
-    val side = _activeInputSide.value
-    val current = draft(side)
-    val (from, to) = textLanguages(selection, side)
-    replaceRun { version ->
-      when (val r = translationCoordinator.steer(from, to, source, forcedPrefix)) {
-        is TranslationResult.Success -> publishText(r.result, version, side, current, from, to)
-        is TranslationResult.Error -> Log.e("Steer", "Could not apply alternative")
-      }
-    }
-  }
-
   private fun rememberMainPair(next: MainSelection.Ready) {
     if (!isMainSession || next.source == next.target || !languageStateManager.canTranslate(next.source, next.target)) return
     val pair = MainLanguagePair(next.source.code, next.target.code)
@@ -952,7 +919,7 @@ class TranslationSession(
     val readingOrder = if (fromLang.code == "ja") _ocrReadingOrder.value else null
     val cached =
       ocrCache?.takeIf { entry ->
-          entry.imageRef === image.original &&
+        entry.imageRef === image.original &&
           entry.readingOrder == readingOrder &&
           entry.sourceScript == fromLang.script
       }
@@ -961,11 +928,17 @@ class TranslationSession(
         Log.d("OCR", "reusing OCR result for source=${fromLang.code} (script=${fromLang.script})")
         translationCoordinator.retranslateImageWithOverlay(cached.plan, fromLang, toLang, ocrImage = cached.ocrImage)
       } else {
+        ocrCache = null
         val source = OverlaySource.Fixed(fromLang, readingOrder)
         translationCoordinator.translateImageWithOverlay(
           source,
           toLang,
           image.original,
+          tryCache = cache@{ nativeImage, plan ->
+            if (version != requestVersion) return@cache false
+            ocrCache = OcrCacheEntry(plan, image.original, fromLang.script, readingOrder, nativeImage)
+            true
+          },
           onNoText = { failure = TextIssueKind.NoImageText },
           onOcrUnavailable = { failure = TextIssueKind.OcrUnavailable },
           onDetectedRegions = { boxes, w, h ->
@@ -973,7 +946,10 @@ class TranslationSession(
           },
         )
       }
-    if (version != requestVersion) return
+    if (version != requestVersion) {
+      result?.correctedBitmap?.recycle()
+      return
+    }
     if (result == null) {
       _textIssue.value = TextIssue(failure, fromLang, toLang)
       return
@@ -981,18 +957,10 @@ class TranslationSession(
     _input.value =
       image.copy(
         display = result.correctedBitmap,
-        text = result.extractedText,
+        text = result.metadata.extractedText,
         words = result.wordSelection(toLang),
       )
-    _output.value = TranslatedText(result.translatedText, null)
-    ocrCache =
-      OcrCacheEntry(
-        plan = result.metadata,
-        imageRef = image.original,
-        sourceScript = fromLang.script,
-        readingOrder = readingOrder,
-        ocrImage = result.ocrImage,
-      )
+    _output.value = TranslatedText(result.metadata.translatedText, null)
   }
 
   private fun selectionRules(availability: LanguageAvailabilityState = languageStateManager.languageState.value) =

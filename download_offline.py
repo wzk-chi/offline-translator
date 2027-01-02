@@ -8,6 +8,7 @@ them out exactly where the app looks for them. Point --output at a
 `dev.davidv.translator` directory and copy it to the device."""
 
 import argparse
+from collections import deque
 import gzip
 import io
 import json
@@ -23,7 +24,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 ASSETS = Path(__file__).resolve().parent / "app/src/main/assets"
 DEFAULT_INDEX_URL = str(ASSETS / "index_v8.json")
 USER_AGENT = "download_offline/1.0"
-ALL_FEATURES = ("translation", "dictionary", "ocr", "tts", "asr")
+ALL_FEATURES = ("dictionary", "ocr", "tts", "asr")
 
 
 @dataclass(frozen=True)
@@ -94,18 +95,7 @@ def load_index(source: str, timeout: int, retries: int) -> dict:
 
 
 def features_from_args(args: argparse.Namespace) -> set[str]:
-    features = {"translation"}
-    if args.all:
-        features.update(ALL_FEATURES)
-    if args.ocr:
-        features.add("ocr")
-    if args.tts:
-        features.add("tts")
-    if args.dictionary:
-        features.add("dictionary")
-    if args.asr:
-        features.add("asr")
-    return features
+    return {feature for feature in ALL_FEATURES if args.all or getattr(args, feature)}
 
 
 def default_voice_pack_ids(tts: dict) -> list[str]:
@@ -125,7 +115,7 @@ def root_pack_ids(index: dict, language: str, features: set[str]) -> list[str]:
         raise KeyError(language)
     assets = lang.get("assets", {})
     roots: list[str] = []
-    if features - {"translation"}:
+    if features:
         roots.extend(assets.get("support", []))
         roots.extend(key for key, pack in index["packs"].items() if pack.get("kind") == "doc_detect")
         roots.extend(assets.get("ocr", {}).values())
@@ -141,9 +131,9 @@ def root_pack_ids(index: dict, language: str, features: set[str]) -> list[str]:
 def expand_dependencies(packs: dict, root_ids: list[str]) -> list[str]:
     resolved: list[str] = []
     seen: set[str] = set()
-    queue = list(root_ids)
+    queue = deque(root_ids)
     while queue:
-        pack_id = queue.pop(0)
+        pack_id = queue.popleft()
         if pack_id in seen:
             continue
         seen.add(pack_id)

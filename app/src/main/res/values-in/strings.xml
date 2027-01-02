@@ -156,15 +156,6 @@
     <string name="assistant_ocr_failed">Pengenalan teks gagal</string>
     <string name="ocr_models_missing">Model pengenalan teks tidak ada. Buka Kelola bahasa di aplikasi untuk memperbaiki.</string>
     <string name="assistant_set_source_live">Tetapkan bahasa sumber bawaan di Pengaturan untuk menggunakan terjemahan layar langsung.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Memperbarui model suara</string>
-    <string name="migration_accept_convert">Terima dan konversi</string>
-    <string name="migration_delete_all">Hapus semua saja</string>
-    <string name="migration_converting">Mengonversi %1$d dari %2$d</string>
-    <string name="migration_optimizing">Mengoptimalkan model</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">Kamu memiliki %1$d model suara untuk dikonversi ke format baru. Ini akan memakan waktu sekitar %2$d detik. Kamu akan menghemat %3$.0f MB ruang penyimpanan.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Menerjemahkan berkas</string>
     <string name="doc_notif_translated">Berkas diterjemahkan</string>
@@ -231,8 +222,6 @@
     <string name="langmgr_translation_upgrade_available">Terjemahan berkualitas lebih baik tersedia untuk: %1$s</string>
     <string name="image_crop_action">Potong</string>
     <string name="download_failed_translation_batch">Gagal mengunduh terjemahan berkualitas lebih baik</string>
-    <string name="howto_alt_title">Pilih kata alternatif</string>
-    <string name="howto_alt_body">Ketuk tombol alternatif, lalu ketuk kata apa pun untuk menggantinya. Model mungkin menyediakan beberapa alternatif, jika tidak, Anda dapat mengisinya sendiri. Sisa kalimat diterjemahkan ulang agar sesuai.</string>
     <string name="a11y_cancel">Batal</string>
     <string name="a11y_region_reset">Atur ulang ke layar penuh</string>
     <string name="a11y_region_confirm">Konfirmasi wilayah</string>
@@ -256,12 +245,6 @@
     <string name="a11y_translation_output">Output terjemahan</string>
     <string name="a11y_output_textview">Tampilan teks output</string>
     <string name="a11y_copy_translation">Salin terjemahan</string>
-    <string name="a11y_alternatives_mode_on">Keluar dari mode alternatif</string>
-    <string name="a11y_alternatives_mode_off">Mode alternatif: ketuk kata untuk melihat terjemahan lain</string>
-    <string name="a11y_close_alternatives">Tutup alternatif</string>
-    <string name="alt_custom_entry">Ketik sendiri…</string>
-    <string name="alt_custom_label">Kata Anda</string>
-    <string name="alt_custom_preview_label">Pratinjau</string>
     <string name="a11y_dictionary_mode_on">Keluar dari mode kamus</string>
     <string name="a11y_dictionary_mode_off">Mode kamus: ketuk kata untuk mencarinya</string>
     <string name="a11y_source_document">Dokumen</string>

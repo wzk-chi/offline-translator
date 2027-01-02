@@ -1,6 +1,6 @@
 # Offline setup
 
-VoxNexus runs on ARM64 devices with Android 9 or later. One model covers [33 languages and scripts](app/src/main/bindings/hy/vox_languages.json), including Chinese, English and Indonesian.
+VoxNexus runs on ARM64 devices with Android 9 or later. One model covers [33 languages and scripts](app/src/main/bindings/vox/vox_languages.json), including Chinese, English and Indonesian.
 
 ## Standard APK
 
@@ -8,8 +8,6 @@ VoxNexus runs on ARM64 devices with Android 9 or later. One model covers [33 lan
 2. Choose at least two languages. Expand a language to customize its optional speech input, voice and dictionary resources.
 3. Tap **Import model** and select the GGUF file. The app copies it, verifies its SHA-256 digest and runs a test translation before activation.
 4. Once the selected resources have finished downloading, turn off networking and test both translation directions.
-
-Updates reuse the installed model. If VoxNexus was installed but inactive, the app checks it and attempts activation. If only Hy-MT3 was installed, import VoxNexus first. In language management, **Remove old models** deletes only previous Hy-MT3 weights and partial downloads after confirmation. Language resources are preserved.
 
 ## Optional bundled APK
 
@@ -26,4 +24,4 @@ python download_offline.py zh en id --all --output dev.davidv.translator
 
 The script only downloads language resources. Use `--asr`, `--tts`, `--ocr` or `--dictionary` to limit the selection. It resolves shared dependencies from the [catalog](app/src/main/assets/index_v8.json). Run the same command to resume an interrupted transfer.
 
-Enable external storage in advanced settings. Merge the resulting directory into `Documents/dev.davidv.translator/` on the device, preserving the directory structure. Reopen the app and follow the appropriate model installation steps above.
+Enable external storage in advanced settings. Merge the resulting directory into `Documents/dev.davidv.translator/` on the device, preserving the directory structure. Reopen the app and select the language features you copied in language management. The app reuses files already on disk. Import the translation model separately as described above.

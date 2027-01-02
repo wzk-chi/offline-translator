@@ -107,8 +107,6 @@ import dev.davidv.translator.ui.SpeechTarget
 import dev.davidv.translator.ui.TextIssue
 import dev.davidv.translator.ui.TextIssueKind
 import dev.davidv.translator.ui.components.ActionPillButton
-import dev.davidv.translator.ui.components.AlternativesDrawer
-import dev.davidv.translator.ui.components.AlternativesTarget
 import dev.davidv.translator.ui.components.ClearInput
 import dev.davidv.translator.ui.components.DetectedLanguageSection
 import dev.davidv.translator.ui.components.DetectedRegions
@@ -120,7 +118,6 @@ import dev.davidv.translator.ui.components.InputSourceMenu
 import dev.davidv.translator.ui.components.JapaneseOcrModeToggle
 import dev.davidv.translator.ui.components.LanguageEvent
 import dev.davidv.translator.ui.components.LanguageSelectionRow
-import dev.davidv.translator.ui.components.OutputTapMode
 import dev.davidv.translator.ui.components.ShareImage
 import dev.davidv.translator.ui.components.SplitHandle
 import dev.davidv.translator.ui.components.StyledTextFieldFocusController
@@ -132,7 +129,6 @@ import dev.davidv.translator.ui.components.VoiceInput
 import dev.davidv.translator.ui.components.ZoomableImageViewer
 import dev.davidv.translator.ui.components.rememberImageSourceActions
 import dev.davidv.translator.ui.components.wordAt
-import dev.davidv.translator.ui.components.wordRangeAt
 import dev.davidv.translator.ui.theme.AppLayout
 import dev.davidv.translator.ui.theme.LayoutDensity
 import dev.davidv.translator.ui.theme.LocalAppSurfaces
@@ -166,7 +162,6 @@ fun MainScreen(
   speech: SpeechState = SpeechState.Idle,
   // Action requests
   onMessage: (TranslatorMessage) -> Unit,
-  onSteerPreview: suspend (String) -> String? = { null },
   canSwapLanguages: Boolean = true,
   onStopAudio: () -> Unit = {},
   // System integration
@@ -197,25 +192,15 @@ fun MainScreen(
   home: ConversationHome? = null,
 ) {
   var showFullScreenImage by remember { mutableStateOf(false) }
-  var alternativesTarget by remember(home?.side, to.code) { mutableStateOf<AlternativesTarget?>(null) }
-  var outputTapMode by remember(home?.side, to.code) { mutableStateOf(OutputTapMode.None) }
+  var outputDictMode by remember(home?.side, to.code) { mutableStateOf(false) }
   var inputDictMode by remember(home?.side, from.code) { mutableStateOf(false) }
-  val hasAnyAlternatives = output?.alternatives?.isNotEmpty() == true
   val hasSourceDictionary = languageState.availabilityFor(inputLanguage)?.dictionaryFiles == true
   val hasTargetDictionary = languageState.availabilityFor(to)?.dictionaryFiles == true
   val canInputDict = hasSourceDictionary && input.isNotBlank()
   // A mode whose toggle is no longer offered would strand as an invisible tap
   // handler, so drop it when its backing data goes away.
-  LaunchedEffect(hasAnyAlternatives) {
-    if (!hasAnyAlternatives && outputTapMode == OutputTapMode.Alternatives) {
-      outputTapMode = OutputTapMode.None
-      alternativesTarget = null
-    }
-  }
   LaunchedEffect(hasTargetDictionary, output == null) {
-    if ((!hasTargetDictionary || output == null) && outputTapMode == OutputTapMode.Dictionary) {
-      outputTapMode = OutputTapMode.None
-    }
+    if (!hasTargetDictionary || output == null) outputDictMode = false
   }
   LaunchedEffect(canInputDict) {
     if (!canInputDict) inputDictMode = false
@@ -399,8 +384,7 @@ fun MainScreen(
                   if (home.side == ConversationSide.UPPER) {
                     inputDictMode = false
                   } else {
-                    outputTapMode = OutputTapMode.None
-                    alternativesTarget = null
+                    outputDictMode = false
                   }
                 }
                 flipped = !flipped
@@ -706,42 +690,8 @@ fun MainScreen(
                   onDictionaryLookup = {
                     onMessage(TranslatorMessage.DictionaryLookup(it, to))
                   },
-                  onAlternatives =
-                    if (output?.alternatives?.isNotEmpty() == true) {
-                      { start, end ->
-                        val wa =
-                          output?.alternatives?.firstOrNull {
-                            start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
-                          }
-                        alternativesTarget =
-                          wa?.let { AlternativesTarget(it.tgtBegin.toInt(), it.tgtEnd.toInt(), it.options) }
-                      }
-                    } else {
-                      null
-                    },
-                  hasAlternatives =
-                    if (output?.alternatives?.isNotEmpty() == true) {
-                      { start, end ->
-                        output?.alternatives?.any {
-                          start < it.tgtEnd.toInt() && end > it.tgtBegin.toInt()
-                        } == true
-                      }
-                    } else {
-                      null
-                    },
-                  highlightRange =
-                    alternativesTarget?.let { it.wordBegin until it.wordEnd },
-                  tapMode = outputTapMode,
-                  onToggleAlternativesMode = null,
-                  onToggleDictionaryMode = {
-                    outputTapMode =
-                      if (outputTapMode == OutputTapMode.Dictionary) {
-                        OutputTapMode.None
-                      } else {
-                        OutputTapMode.Dictionary
-                      }
-                    alternativesTarget = null
-                  },
+                  dictionaryMode = outputDictMode,
+                  onToggleDictionaryMode = { outputDictMode = !outputDictMode },
                   dictionaryAvailable = hasTargetDictionary,
                   onDictionaryUnavailable = {
                     Toast
@@ -755,36 +705,8 @@ fun MainScreen(
                       .show()
                   },
                   onWordTap = { offset ->
-                    when (outputTapMode) {
-                      OutputTapMode.Alternatives -> {
-                        val text = output?.translated
-                        val wa =
-                          output?.alternatives?.firstOrNull {
-                            offset >= it.tgtBegin.toInt() && offset < it.tgtEnd.toInt()
-                          }
-                        alternativesTarget =
-                          when {
-                            wa != null ->
-                              AlternativesTarget(wa.tgtBegin.toInt(), wa.tgtEnd.toInt(), wa.options)
-
-                            text != null ->
-                              wordRangeAt(text, offset)?.let {
-                                AlternativesTarget(it.first, it.last + 1, emptyList())
-                              }
-
-                            else -> null
-                          }
-                      }
-
-                      OutputTapMode.Dictionary -> {
-                        val word = output?.translated?.let { wordAt(it, offset) }
-                        if (!word.isNullOrBlank()) {
-                          onMessage(TranslatorMessage.DictionaryLookup(word, to))
-                        }
-                      }
-
-                      OutputTapMode.None -> {}
-                    }
+                    val word = output?.translated?.let { wordAt(it, offset) }
+                    if (!word.isNullOrBlank()) onMessage(TranslatorMessage.DictionaryLookup(word, to))
                   },
                   isAudioPlaying = speech == SpeechState.Playing(SpeechTarget.OUTPUT),
                   isAudioLoading = speech == SpeechState.Loading(SpeechTarget.OUTPUT),
@@ -903,19 +825,6 @@ fun MainScreen(
         showFullScreenImage = false
         onMessage(TranslatorMessage.EditAsText(text, language))
       },
-    )
-  }
-
-  alternativesTarget?.let { target ->
-    AlternativesDrawer(
-      target = target,
-      fullText = output?.translated.orEmpty(),
-      steerPreview = onSteerPreview,
-      onCommit = { prefix ->
-        onMessage(TranslatorMessage.Steer(prefix))
-        alternativesTarget = null
-      },
-      onDismiss = { alternativesTarget = null },
     )
   }
 

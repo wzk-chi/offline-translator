@@ -118,12 +118,11 @@ jobs:
       with:
         path: |
           app/src/main/bindings/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
-          app/src/main/model-converter/target/${{ matrix.cargo_target }}/${{ inputs.build_type }}
           app/bindings-bindgen/target
           app/src/main/jniLibs/${{ matrix.abi }}
-        key: rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/hy/*', 'app/src/main/bindings/build.rs', 'app/src/main/bindings/Cargo.toml', 'app/src/main/bindings/Cargo.lock', 'app/src/main/bindings/uniffi.toml', 'app/src/main/bindings/src/**/*.rs', 'app/src/main/model-converter/Cargo.toml', 'app/src/main/model-converter/src/**/*.rs', 'app/bindings-bindgen/Cargo.toml', 'app/bindings-bindgen/src/**/*.rs') }}
+        key: rust-vox-${{ matrix.abi }}-${{ inputs.build_type }}-${{ hashFiles('app/src/main/bindings/vox/*', 'app/src/main/bindings/build.rs', 'app/src/main/bindings/Cargo.toml', 'app/src/main/bindings/Cargo.lock', 'app/src/main/bindings/uniffi.toml', 'app/src/main/bindings/src/**/*.rs', 'app/bindings-bindgen/Cargo.toml', 'app/bindings-bindgen/src/**/*.rs') }}
         restore-keys: |
-          rust-target-${{ matrix.abi }}-${{ inputs.build_type }}-
+          rust-vox-${{ matrix.abi }}-${{ inputs.build_type }}-
 
     - name: Decode signing keystore
       env:
@@ -137,8 +136,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y aria2
         fi
-        python3 -B tools/check_hy.py
-        bash app/src/main/bindings/hy/prepare.sh
+        python3 -B tools/check_vox.py
+        bash app/src/main/bindings/vox/prepare.sh
 
     - name: Prepare bundled VoxNexus model
       if: inputs.bundled_vox
@@ -153,9 +152,7 @@ jobs:
         NATIVE_ARGS=""
         if [ "${{ inputs.build_type }}" = "debug" ]; then
           TASK=assembleFullDebug
-          # Debug iterations don't need the 8-minute ONNX converter build, and
-          # Cargo's dev profile (opt-level=1, no LTO) builds Rust much faster.
-          NATIVE_ARGS="-PskipModelConverter=true -PcargoProfile=debug"
+          NATIVE_ARGS="-PcargoProfile=debug"
         fi
         if [ "${{ inputs.bundled_vox }}" = "true" ]; then
           NATIVE_ARGS="$NATIVE_ARGS -PbundleVox=true"
@@ -185,8 +182,8 @@ jobs:
         rm -f "$RUNNER_TEMP/ci-keystore.jks"
         # Files created by the container may be owned by another uid; make them
         # readable so actions/cache can archive them.
-        chmod -R a+rX app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target .ci-cache 2>/dev/null || true
-        find app/src/main/bindings/target app/src/main/model-converter/target app/bindings-bindgen/target \
+        chmod -R a+rX app/src/main/bindings/target app/bindings-bindgen/target .ci-cache 2>/dev/null || true
+        find app/src/main/bindings/target app/bindings-bindgen/target \
           -type d -name incremental -prune -exec rm -rf {} + 2>/dev/null || true
 
     - name: Verify APK model contents

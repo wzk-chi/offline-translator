@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">टेक्स्ट पहचान विफल</string>
     <string name="ocr_models_missing">टेक्स्ट पहचान मॉडल गायब हैं। मरम्मत के लिए ऐप में भाषा प्रबंधन खोलें।</string>
     <string name="assistant_set_source_live">लाइव स्क्रीन अनुवाद इस्तेमाल करने के लिए सेटिंग्स में डिफ़ॉल्ट स्रोत भाषा सेट करें।</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">स्पीच मॉडल अपडेट हो रहे हैं</string>
-    <string name="migration_accept_convert">स्वीकार करें और बदलें</string>
-    <string name="migration_delete_all">इसके बजाय सब हटाएं</string>
-    <string name="migration_converting">%2$d में से %1$d बदला जा रहा है</string>
-    <string name="migration_optimizing">मॉडल ऑप्टिमाइज़ हो रहे हैं</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">आपके पास नए फ़ॉर्मेट में बदलने के लिए %1$d टेक्स्ट-टू-स्पीच मॉडल है। इसमें लगभग %2$d सेकंड लगेंगे। आप %3$.0f MB डिस्क जगह बचाएंगे।</item>
-        <item quantity="other">आपके पास नए फ़ॉर्मेट में बदलने के लिए %1$d टेक्स्ट-टू-स्पीच मॉडल हैं। इसमें लगभग %2$d सेकंड लगेंगे। आप %3$.0f MB डिस्क जगह बचाएंगे।</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">फ़ाइल का अनुवाद हो रहा है</string>
     <string name="doc_notif_translated">फ़ाइल का अनुवाद हो गया</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">EPUB, PDF और TXT फ़ाइलों का अनुवाद करने के लिए Documents टैब खोलें।</string>
     <string name="howto_dict_title">शब्दकोश में देखें</string>
     <string name="howto_dict_body">किसी अनुवाद में किसी भी शब्द को देर तक दबाकर उसका अर्थ देखें। डेटा Wiktionary से लिया गया है।</string>
-    <string name="howto_alt_title">वैकल्पिक शब्द चुनें</string>
-    <string name="howto_alt_body">विकल्प बटन पर टैप करें, फिर किसी भी शब्द को बदलने के लिए उस पर टैप करें। मॉडल कुछ विकल्प दे सकता है, नहीं तो आप अपना शब्द लिख सकते हैं। बाकी वाक्य उसके हिसाब से फिर से अनुवादित हो जाता है।</string>
     <string name="howto_voice_title">आवाज़ या गति बदलें</string>
     <string name="howto_voice_body">अलग आवाज़ चुनने या प्लेबैक गति बदलने के लिए प्ले बटन को देर तक दबाएं।</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">अनुवाद का नतीजा</string>
     <string name="a11y_output_textview">आउटपुट टेक्स्ट</string>
     <string name="a11y_copy_translation">अनुवाद कॉपी करें</string>
-    <string name="a11y_alternatives_mode_on">विकल्प मोड से बाहर निकलें</string>
-    <string name="a11y_alternatives_mode_off">विकल्प मोड: दूसरे अनुवाद देखने के लिए किसी शब्द पर टैप करें</string>
-    <string name="a11y_close_alternatives">विकल्प बंद करें</string>
-    <string name="alt_custom_entry">अपना शब्द लिखें…</string>
-    <string name="alt_custom_label">आपका शब्द</string>
-    <string name="alt_custom_preview_label">पूर्वावलोकन</string>
     <string name="a11y_dictionary_mode_on">शब्दकोश मोड से बाहर निकलें</string>
     <string name="a11y_dictionary_mode_off">शब्दकोश मोड: किसी शब्द का अर्थ देखने के लिए उस पर टैप करें</string>
     <string name="a11y_source_document">दस्तावेज़</string>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${HF_TOKEN:?Configure the HF_TOKEN Actions secret}"
-dir=app/src/main/bindings/hy/upstream/vox-bundle
+dir=app/src/main/bindings/vox/upstream/vox-bundle
 mkdir -p "$dir"
 base=https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF/resolve/main
 aria2c --continue=true --auto-file-renaming=false --allow-overwrite=true --header="Authorization: Bearer $HF_TOKEN" --dir="$dir" --out=vox.gguf "$base/VoxNexus-MT-0.6B-Q4_0.gguf"

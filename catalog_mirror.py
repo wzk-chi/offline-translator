@@ -46,7 +46,6 @@ def mirror_path_for_file(pack_or_feature, file_info: dict) -> str:
     source_path = file_info.get("sourcePath")
     install_path = file_info.get("installPath")
     name = file_info["name"]
-    url = file_info.get("url")
 
     if feature == "tts":
         if not install_path:
@@ -64,7 +63,7 @@ def mirror_path_for_file(pack_or_feature, file_info: dict) -> str:
         return f"dictionaries/{ensure_version_prefix(name)}"
 
     if feature == "support":
-        if kind in {"tts-espeak-core", "tts-espeak-dict", "tts-kokoro-core", "tts-kokoro-mnn-core", "tts-kokoro-voices", "tts-cotovia-lexicon"} and install_path:
+        if kind in {"tts-espeak-core", "tts-espeak-dict", "tts-kokoro-mnn-core", "tts-cotovia-lexicon"} and install_path:
             return f"tts/{tail_after_bin(install_path)}"
         if kind == "mucab" and source_path:
             return f"dictionaries/{source_path.strip('/')}"
@@ -73,13 +72,6 @@ def mirror_path_for_file(pack_or_feature, file_info: dict) -> str:
         if install_path:
             return f"support/{tail_after_bin(install_path)}"
         return f"support/{ensure_version_prefix(name)}"
-
-    if feature == "translation":
-        if source_path:
-            return f"translation/{ensure_version_prefix(source_path)}"
-        if install_path:
-            return f"translation/{relative_path_from_install_path(install_path)}"
-        return f"translation/{ensure_version_prefix(name)}"
 
     if source_path:
         return f"{feature}/{ensure_version_prefix(source_path)}"

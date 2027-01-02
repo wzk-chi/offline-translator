@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">شناسایی متن ناموفق بود</string>
     <string name="ocr_models_missing">مدل‌های شناسایی متن موجود نیستند. برای تعمیر، مدیریت زبان‌ها را در برنامه باز کنید.</string>
     <string name="assistant_set_source_live">برای استفاده از ترجمه زنده صفحه، در تنظیمات یک زبان مبدأ پیش‌فرض تعیین کنید.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">در حال به‌روزرسانی مدل‌های گفتار</string>
-    <string name="migration_accept_convert">پذیرفتن و تبدیل</string>
-    <string name="migration_delete_all">در عوض همه را حذف کن</string>
-    <string name="migration_converting">در حال تبدیل %1$d از %2$d</string>
-    <string name="migration_optimizing">در حال بهینه‌سازی مدل‌ها</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">شما %1$d مدل گفتار برای تبدیل به قالب جدید دارید. این کار حدوداً %2$d ثانیه طول می‌کشد. شما %3$.0f مگابایت فضای دیسک را آزاد خواهید کرد.</item>
-        <item quantity="other">شما %1$d مدل گفتار برای تبدیل به قالب جدید دارید. این کار حدوداً %2$d ثانیه طول می‌کشد. شما %3$.0f مگابایت فضای دیسک را آزاد خواهید کرد.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">در حال ترجمه فایل</string>
     <string name="doc_notif_translated">فایل ترجمه شد</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">برای ترجمه تصاویر یا فایل‌های EPUB، PDF و TXT، زبانه اسناد را باز کنید.</string>
     <string name="howto_dict_title">جستجو در دیکشنری</string>
     <string name="howto_dict_body">روی هر واژه در یک ترجمه نگه دارید تا تعریف آن را ببینید. داده‌ها از Wiktionary گرفته شده‌اند.</string>
-    <string name="howto_alt_title">انتخاب واژه‌های جایگزین</string>
-    <string name="howto_alt_body">روی دکمه جایگزین‌ها بزنید، سپس روی هر واژه بزنید تا آن را جایگزین کنید. ممکن است مدل چند جایگزین پیشنهاد دهد، وگرنه می‌توانید واژه خودتان را بنویسید. بقیه جمله دوباره ترجمه می‌شود تا با آن هماهنگ شود.</string>
     <string name="howto_voice_title">تغییر صدا یا سرعت</string>
     <string name="howto_voice_body">دکمه پخش را نگه دارید تا صدای دیگری انتخاب کنید یا سرعت پخش را تنظیم کنید.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">نتیجه ترجمه</string>
     <string name="a11y_output_textview">متن خروجی</string>
     <string name="a11y_copy_translation">کپی ترجمه</string>
-    <string name="a11y_alternatives_mode_on">خروج از حالت جایگزین‌ها</string>
-    <string name="a11y_alternatives_mode_off">حالت جایگزین‌ها: روی یک واژه بزنید تا ترجمه‌های دیگر را ببینید</string>
-    <string name="a11y_close_alternatives">بستن جایگزین‌ها</string>
-    <string name="alt_custom_entry">واژه خودتان را بنویسید…</string>
-    <string name="alt_custom_label">واژه شما</string>
-    <string name="alt_custom_preview_label">پیش‌نمایش</string>
     <string name="a11y_dictionary_mode_on">خروج از حالت دیکشنری</string>
     <string name="a11y_dictionary_mode_off">حالت دیکشنری: روی یک واژه بزنید تا معنی آن را ببینید</string>
     <string name="a11y_source_document">سند</string>

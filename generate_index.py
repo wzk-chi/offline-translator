@@ -105,25 +105,10 @@ def onnx_to_mnn(path: str) -> str:
     return path[: -len(".onnx")] + ".mnn"
 
 
-# Model blobs the MNN-only runtime can no longer load as ONNX: every TTS engine
-# voice model and the doc-detection model. The kokoro ONNX engine is dropped
-# entirely (see `is_deprecated_kokoro_onnx_pack`) rather than converted — it has
-# no matching .mnn and is superseded by the native kokoro-mnn pack. `.onnx.json`
-# sidecars stay.
+# Voice and document detection models ship as MNN. Keep ONNX JSON sidecars.
 def pack_models_are_convertible(pack: dict) -> bool:
     feature = pack.get("feature")
     return feature == "tts" or (feature == "support" and pack.get("kind") == "doc_detect")
-
-
-# The pre-MNN kokoro engine: the ONNX core blob plus its `engine == "kokoro"`
-# voice packs (which depend on it). Both are unloadable under the MNN-only runtime
-# and fully superseded by the `kokoro_mnn` packs, so they are removed from the
-# public index instead of migrated. The all-voices file goes with them: each
-# `kokoro_mnn` voice pack carries its own voice.
-def is_deprecated_kokoro_onnx_pack(pack: dict) -> bool:
-    if pack.get("kind") in {"tts-kokoro-core", "tts-kokoro-voices"}:
-        return True
-    return pack.get("feature") == "tts" and pack.get("engine") == "kokoro"
 
 
 def build_internal_catalog(args: argparse.Namespace) -> dict:
@@ -176,99 +161,32 @@ def tts_sample_mirror_path(pack: dict) -> str | None:
     return f"samples_ogg/{language}/{stem}.opus"
 
 
-# A voice pack that is gone from the public index must also go from the language
-# rows that offer it, or the app lists a voice it can neither resolve nor
-# download. Every other reference to a dropped pack (translation, dictionary,
-# OCR, support, `dependsOn`) means something is actually broken, so those are
-# left for `validate_manifest` to reject.
-def drop_voice_packs(languages: dict, dropped_pack_ids: set[str]) -> None:
-    for entry in languages.values():
-        tts = entry.get("tts")
-        if tts is None:
-            continue
-
-        regions = {}
-        for region_code, region in tts["regions"].items():
-            voices = [pack_id for pack_id in region["voices"] if pack_id not in dropped_pack_ids]
-            if voices:
-                regions[region_code] = {**region, "voices": voices}
-
-        if not regions:
-            entry.pop("tts")
-            continue
-
-        tts["regions"] = regions
-        if tts["defaultRegion"] not in regions:
-            tts["defaultRegion"] = next(iter(regions))
-
-
 def build_public_catalog(source_catalog: dict, bucket_dir: Path, base_url: str, allow_missing: bool) -> dict:
     published = deepcopy(source_catalog)
-    published.pop("translationModelsBaseUrl", None)
     published.pop("dictionaryBaseUrl", None)
 
-    packs = published.get("packs", {})
-    dropped_pack_ids = {
-        pack_id for pack_id, pack in packs.items() if is_deprecated_kokoro_onnx_pack(pack)
-    }
-    published["packs"] = {
-        pack_id: pack for pack_id, pack in packs.items() if pack_id not in dropped_pack_ids
-    }
-    drop_voice_packs(published["languages"], dropped_pack_ids)
-
     missing_paths = []
-    migrations = []
 
     catalog_adblock.publish_adblock_pack(published, bucket_dir, base_url)
 
     for pack in published.get("packs", {}).values():
         convertible = pack_models_are_convertible(pack)
-        migration_feature = "doc_detect" if pack.get("kind") == "doc_detect" else "tts"
         for file_info in pack.get("files", []):
             mirror_path = catalog_mirror.mirror_path_for_file(pack, file_info)
-            local_path = catalog_mirror.bucket_path(bucket_dir, mirror_path)
-
-            # Rewrite a model .onnx entry to its sibling .mnn (what fresh installs
-            # download) and record how an existing install converts its on-disk
-            # .onnx instead of re-downloading.
             if convertible and file_info["name"].endswith(".onnx"):
-                mnn_mirror = onnx_to_mnn(mirror_path)
-                mnn_local = catalog_mirror.bucket_path(bucket_dir, mnn_mirror)
-                if not mnn_local.exists():
-                    if not allow_missing:
-                        missing_paths.append(str(mnn_local))
-                else:
-                    onnx_install = file_info["installPath"]
-                    onnx_bytes = local_path.stat().st_size if local_path.exists() else 0
-                    mnn_bytes = mnn_local.stat().st_size
-                    migrations.append(
-                        {
-                            "onnx": onnx_install,
-                            "mnn": onnx_to_mnn(onnx_install),
-                            "quantBits": 8,
-                            "onnxBytes": onnx_bytes,
-                            "mnnBytes": mnn_bytes,
-                            "feature": migration_feature,
-                        }
-                    )
-                    file_info["name"] = onnx_to_mnn(file_info["name"])
-                    file_info["installPath"] = onnx_to_mnn(onnx_install)
-                    file_info["sizeBytes"] = mnn_bytes
-                    file_info["url"] = catalog_mirror.mirror_url(base_url, mnn_mirror)
-                    file_info.pop("sourcePath", None)
-                    file_info.pop("mirrorPath", None)
-                    continue
+                mirror_path = onnx_to_mnn(mirror_path)
+                file_info["name"] = onnx_to_mnn(file_info["name"])
+                file_info["installPath"] = onnx_to_mnn(file_info["installPath"])
 
+            local_path = catalog_mirror.bucket_path(bucket_dir, mirror_path)
+            file_info["url"] = catalog_mirror.mirror_url(base_url, mirror_path)
             if local_path.exists():
                 if "archiveFormat" in file_info:
                     catalog_base.validate_archive_contents(local_path, file_info)
                 file_info["sizeBytes"] = local_path.stat().st_size
-                file_info["url"] = catalog_mirror.mirror_url(base_url, mirror_path)
                 file_info.pop("sourcePath", None)
-            else:
-                if not allow_missing:
-                    missing_paths.append(str(local_path))
-                file_info["url"] = catalog_mirror.mirror_url(base_url, mirror_path)
+            elif not allow_missing:
+                missing_paths.append(str(local_path))
             file_info.pop("mirrorPath", None)
 
         if pack.get("feature") == "tts":
@@ -283,7 +201,6 @@ def build_public_catalog(source_catalog: dict, bucket_dir: Path, base_url: str, 
             f"Missing {len(missing_paths)} mirrored files under {bucket_dir}.\n{sample}"
         )
 
-    published["migrations"] = migrations
     catalog_base.validate_manifest(published["languages"], published["packs"])
     return published
 
@@ -311,8 +228,6 @@ def main() -> None:
     output_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {output_path}")
     print(f"languages={len(catalog['languages'])} packs={len(catalog['packs'])}")
-    if "migrations" in catalog:
-        print(f"migrations={len(catalog['migrations'])}")
 
 
 if __name__ == "__main__":

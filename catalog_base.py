@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 
 def load_json(path: Path) -> dict:
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -80,26 +80,23 @@ def add_language_asset_ref(language_entry: dict, feature: str, ref) -> None:
     assets[feature] = ref
 
 
-def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
+def build_base_catalog(language_index: dict, dictionary_index: dict) -> dict:
     dictionary_base_url = language_index["dictionaryBaseUrl"].rstrip("/")
     dictionary_version = language_index["dictionaryVersion"]
 
-    languages_v2 = {}
+    languages = {}
     packs = {}
     dictionary_consumers = defaultdict(list)
 
     for lang in sorted(language_index["languages"], key=lambda item: item["code"]):
         code = lang["code"]
-        languages_v2[code] = {
+        languages[code] = {
             "meta": language_meta_entry(lang),
             "assets": {},
         }
         dictionary_consumers[lang["dictionaryCode"]].append(code)
 
-    for lang in sorted(language_index["languages"], key=lambda item: item["code"]):
-        code = lang["code"]
-        language_entry = languages_v2[code]
-
+        language_entry = languages[code]
         for extra_file in lang.get("extraFiles", []):
             support_pack_id = make_support_pack_id(code, extra_file)
             kind = "mucab" if extra_file == "mucab.bin" else "file"
@@ -149,10 +146,10 @@ def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
             },
         }
         for language_code in consumer_codes:
-            add_language_asset_ref(languages_v2[language_code], "dictionary", pack_id)
+            add_language_asset_ref(languages[language_code], "dictionary", pack_id)
 
-    normalize_language_assets(languages_v2)
-    validate_manifest(languages_v2, packs)
+    normalize_language_assets(languages)
+    validate_manifest(languages, packs)
 
     return {
         "formatVersion": 7,
@@ -165,13 +162,13 @@ def convert_v1_to_v2(language_index: dict, dictionary_index: dict) -> dict:
             "dictionaryIndexVersion": int(dictionary_index["version"]),
             "dictionaryIndexUpdatedAt": int(dictionary_index["updated_at"]),
         },
-        "languages": languages_v2,
+        "languages": languages,
         "packs": {pack_id: packs[pack_id] for pack_id in sorted(packs)},
     }
 
 
-def normalize_language_assets(languages_v2: dict) -> None:
-    for entry in languages_v2.values():
+def normalize_language_assets(languages: dict) -> None:
+    for entry in languages.values():
         assets = entry["assets"]
         if "support" in assets:
             assets["support"] = sorted(set(assets["support"]))

@@ -25,12 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.davidv.translator.MigrationBlockingScreen
-import dev.davidv.translator.MigrationUiState
 import dev.davidv.translator.UiExportRecorder
 import dev.davidv.translator.ui.components.DictionaryBottomSheetPreview
 import dev.davidv.translator.ui.screens.NoLanguagesScreenPreview
-import dev.davidv.translator.ui.theme.TranslatorTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -42,7 +39,7 @@ import java.io.File
 
 /**
  * Exports state-gated screens that the navigation-driven [UiExportInstrumentedTest] can't reach
- * (no-languages, migration) plus overlay content that's awkward to drive live (dictionary), by
+ * (no-languages) plus overlay content that's awkward to drive live (dictionary), by
  * rendering each composable in isolation with mock/preview state and running the same capture
  * pipeline. Each `@Test` gets a fresh host activity, so `setContent` is only called once per screen.
  */
@@ -91,23 +88,10 @@ class IsolatedScreenExportTest {
   fun exportNoLanguages() = export("nolang") { NoLanguagesScreenPreview() }
 
   @Test
-  fun exportMigration() =
-    export("migration", allowScroll = false) {
-      TranslatorTheme {
-        MigrationBlockingScreen(
-          state = MigrationUiState.AwaitTtsDecision(ttsCount = 2, savedBytes = 120_000_000L),
-          onConvert = {},
-          onDeleteAll = {},
-        )
-      }
-    }
-
-  @Test
   fun exportDictionary() = export("dictionary") { DictionaryBottomSheetPreview() }
 
   private fun export(
     route: String,
-    allowScroll: Boolean = true,
     content: @Composable () -> Unit,
   ) {
     // The host ComponentActivity has no attachBaseContext hook, so inject the recording resources via
@@ -120,7 +104,7 @@ class IsolatedScreenExportTest {
     }
     composeTestRule.waitForIdle()
     UiExportCapture(composeTestRule, composeTestRule.activity, File(outputDir(), "ui-export"))
-      .captureRoute(route, allowScroll = allowScroll)
+      .captureRoute(route, allowScroll = true)
   }
 
   private fun outputDir(): File {

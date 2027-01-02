@@ -164,15 +164,6 @@
     <string name="assistant_ocr_failed">Nhận diện văn bản thất bại</string>
     <string name="ocr_models_missing">Thiếu mô hình nhận diện văn bản. Mở Quản lý ngôn ngữ trong ứng dụng để sửa.</string>
     <string name="assistant_set_source_live">Hãy đặt ngôn ngữ nguồn mặc định trong phần Cài đặt để dùng dịch màn hình trực tiếp.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Đang cập nhật mô hình giọng nói</string>
-    <string name="migration_accept_convert">Chấp nhận và chuyển đổi</string>
-    <string name="migration_delete_all">Xóa tất cả</string>
-    <string name="migration_converting">Đang chuyển đổi %1$d trên %2$d</string>
-    <string name="migration_optimizing">Đang tối ưu mô hình</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">Bạn có %1$d mô hình giọng nói cần chuyển sang định dạng mới. Quá trình này mất khoảng %2$d giây. Bạn sẽ tiết kiệm được %3$.0f MB dung lượng đĩa.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Đang dịch tệp</string>
     <string name="doc_notif_translated">Đã dịch tệp</string>
@@ -219,8 +210,6 @@
     <string name="howto_docs_body">Mở tab Tài liệu để dịch hình ảnh hoặc các tệp EPUB, PDF và TXT.</string>
     <string name="howto_dict_title">Tra từ điển</string>
     <string name="howto_dict_body">Nhấn giữ bất kỳ từ nào trong bản dịch để xem định nghĩa. Dữ liệu lấy từ Wiktionary.</string>
-    <string name="howto_alt_title">Chọn từ thay thế</string>
-    <string name="howto_alt_body">Chạm vào nút từ thay thế, rồi chạm vào bất kỳ từ nào để thay nó. Mô hình có thể đưa ra một vài lựa chọn; nếu không, bạn có thể tự nhập từ của mình. Phần còn lại của câu sẽ được dịch lại cho phù hợp.</string>
     <string name="howto_voice_title">Đổi giọng nói hoặc tốc độ</string>
     <string name="howto_voice_body">Nhấn giữ nút phát để chọn giọng nói khác hoặc điều chỉnh tốc độ phát.</string>
     <!-- feature row labels -->
@@ -255,12 +244,6 @@
     <string name="a11y_translation_output">Kết quả dịch</string>
     <string name="a11y_output_textview">Văn bản kết quả</string>
     <string name="a11y_copy_translation">Sao chép bản dịch</string>
-    <string name="a11y_alternatives_mode_on">Thoát chế độ từ thay thế</string>
-    <string name="a11y_alternatives_mode_off">Chế độ từ thay thế: chạm vào một từ để xem cách dịch khác</string>
-    <string name="a11y_close_alternatives">Đóng từ thay thế</string>
-    <string name="alt_custom_entry">Tự nhập từ…</string>
-    <string name="alt_custom_label">Từ của bạn</string>
-    <string name="alt_custom_preview_label">Xem trước</string>
     <string name="a11y_dictionary_mode_on">Thoát chế độ từ điển</string>
     <string name="a11y_dictionary_mode_off">Chế độ từ điển: chạm vào một từ để tra</string>
     <string name="a11y_source_document">Tài liệu</string>

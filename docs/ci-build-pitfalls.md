@@ -29,19 +29,11 @@
 
 ## 3. CI 构建慢的原因与加速配置
 
-### 慢在哪里
-原始 CI 手动 arm64 Debug 构建一次需要 **26 分钟**：
-- `buildBindingsAarch64`（Rust 主库 `libbindings.so`）：约 **10m50s**，外加克隆 36 个 git submodule（mupdf、espeak-ng、MNN、slimt 等）。
-- `buildModelConverterAarch64`（`libmodel_converter.so`）：约 **8m04s**，独立 Cargo 项目，把 MNN/protobuf 再编一遍。
-- `buildUniffiBindgen`（host 端生成绑定）：约 **1m58s**。
-- Kotlin 编译、打包、Dex：仅约 **2m50s**。
-- 瓶颈在于：`docker run --rm` 每次在全新容器里跑，`Cargo` 缓存、`~/.cargo/git`、Gradle 缓存和 Cargo `target/` 全部丢弃；且 Rust 默认强制用 `release` profile（含 `lto = "thin"`）。
-
 ### 缓存挂载注意事项
 - **不能直接把宿主机目录挂载到 `/home/vagrant/.cargo`**：会把镜像里预装在该目录 `bin/` 下的 `cargo`、`rustup`、`cargo-ndk` 可执行文件全部遮挡住，导致构建找不到 cargo。
 - **正确做法**：只把宿主机工作区下的 `.ci-cache/cargo-home/registry` 和 `.ci-cache/cargo-home/git` 分别挂载到容器对应的子目录（`registry` 和 `git`），并显式传入 `-e CARGO_HOME=/home/vagrant/.cargo`、`-e GRADLE_USER_HOME=/.gradle`（非 root 用户运行时 `$HOME` 不一定指向 `/home/vagrant`）。
 - **缓存容量**：公共仓库 Actions 缓存软配额是 **10 GB**（fork 独立计算，不共享上游额度；公共仓库 Actions 分钟数免费）。
-  - 用 `actions/cache` 的 `restore-keys` 做前缀回退（如 `rust-target-arm64-v8a-debug-`），不同 commit 改源码后能命中上一版缓存做增量编译。
+  - 用 `actions/cache` 的 `restore-keys` 做前缀回退（如 `rust-vox-arm64-v8a-debug-`），不同 commit 改源码后能命中上一版缓存做增量编译。
   - 归档前删掉 Cargo 的 `incremental` 目录减小体积；实测 3 组缓存总共不到 1 GB。
 
 ### `hashFiles()` 在缓存 post 阶段报错
@@ -53,28 +45,9 @@
 - **原因**：`key` 里写了 `hashFiles('app/src/main/bindings/**', ...)`。构建后 `bindings` 目录下多出几十万个 `target/` 产物，文件属主和权限因容器内外差异较复杂，post 阶段 GitHub Runner 重新计算 `hashFiles` 扫描这些文件时失败。
 - **正确做法**：`hashFiles` **只匹配源码与清单文件**（如 `Cargo.toml`、`Cargo.lock`、`src/**/*.rs`），绝不用 `/**` 把整个 `target/` 卷进去。
 
-### `-PskipModelConverter` 传裸参数不生效
-- **现象**：`./gradlew assembleDebug -PskipModelConverter` 仍然执行了 `buildModelConverter`。
-- **原因**：Gradle 命令行里 `-Pname`（不带 `=value`）会把属性值设为**空字符串 `""`**，而不是 `"true"`；`"".toBoolean()` 是 `false`。
-- **正确做法**：脚本里传 `-PskipModelConverter=true`，同时 Kotlin DSL 判断兼容空串：
-  ```kotlin
-  val skipModelConverter = project.findProperty("skipModelConverter")?.toString().let { it == "" || it.toBoolean() }
-  ```
-  另外加 `onlyIf { false }` 和打包前删除 `jniLibs` 中残留的 `libmodel_converter.so`，防止增量/旧构建残留把库打进 APK。
-
 ### Debug 构建使用 Cargo dev profile
 - 在 `app/build.gradle.kts` 中支持 `-PcargoProfile=debug`（Cargo `dev` profile：`opt-level = 1`、无 LTO），任务输入属性 `cargoProfile` 需传入该变量名，否则切换 profile 会误判任务 UP-TO-DATE。
-- 注意保持 profile 名为内置的 `debug` / `release`（Cargo 里 debug 的目录名也叫 `debug`），不能用自定义名字，因为 `espeak-sys` / `slimt-sys` 等 crate 的 `build.rs` 靠 `PROFILE` 环境变量匹配目录名。
-- 效果对比（arm64 Debug）：
-  - 首次无缓存（跳 converter + dev profile）：Gradle 构建 **11m19s**；
-  - 第二次起命中 Rust 缓存（仅改 Kotlin）：Gradle 构建 **5m22s ~ 5m36s**。
-  - 若切换 profile（`cargoProfile` 属性变化）会触发 Rust 增量重编，耗时约 3~4 分钟。
-
-### 跳过 `libmodel_converter.so` 后防卡死
-- `MigrationGate` 启动时若检测到需要迁移的旧 `.onnx` 模型，会阻塞在“正在优化模型”界面直到转换完成。若 APK 里没有 `libmodel_converter.so`，调用 JNI 会抛 `UnsatisfiedLinkError`。
-- 处理：`ModelConverterJni` 捕获 `UnsatisfiedLinkError` 暴露 `isAvailable`；`MigrationGate` 在 `!ModelConverterJni.isAvailable` 时按“删除全部旧 ONNX”逻辑调用 `discardMigration` 放行。
-- **副作用**：若设备上确实存在未迁移的旧 ONNX 模型，这类包启动会把它们删掉（之后需从目录下载 MNN 模型）。全新安装的设备 `plan size=0`，不受影响。
-
+- 注意保持 profile 名为内置的 `debug` / `release`（Cargo 里 debug 的目录名也叫 `debug`），不能用自定义名字，因为 `espeak-sys` 等 crate 的 `build.rs` 靠 `PROFILE` 环境变量匹配目录名。
 ## 4. APK 签名与固定签名问题
 
 ### 原版 CI 的 release 包默认是未签名的

@@ -204,19 +204,9 @@
     <string name="ocr_models_missing">Text recognition models are missing. Open Manage languages in the app to repair.</string>
     <string name="assistant_set_source_live">Set a default source language in Settings to use live screen translation.</string>
 
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Updating speech models</string>
-    <string name="migration_accept_convert">Accept and convert</string>
-    <string name="migration_delete_all">Delete all instead</string>
-    <string name="migration_converting">Converting %1$d of %2$d</string>
-    <string name="migration_optimizing">Optimizing models</string>
     <plurals name="langmgr_voice_speaker_count">
       <item quantity="one">%1$d voice</item>
       <item quantity="other">%1$d voices</item>
-    </plurals>
-    <plurals name="migration_convert_prompt">
-      <item quantity="one">You have %1$d text-to-speech model to convert to a new format. It will take approximately %2$d seconds. You will save %3$.0f MB of disk space.</item>
-      <item quantity="other">You have %1$d text-to-speech models to convert to a new format. It will take approximately %2$d seconds. You will save %3$.0f MB of disk space.</item>
     </plurals>
 
     <!-- document translation notification + progress -->
@@ -272,8 +262,6 @@
     <string name="howto_docs_body">Open the Documents tab to translate images or EPUB, PDF, and TXT files.</string>
     <string name="howto_dict_title">Dictionary lookup</string>
     <string name="howto_dict_body">Long-press any word, then hit \"Dictionary\" to see its definition. Alternatively, tap the dictionary button, then tap any word. Data sourced from Wiktionary.</string>
-    <string name="howto_alt_title">Choose alternative words</string>
-    <string name="howto_alt_body">Tap the alternatives button, then tap on any word to replace it. The model may provide some alternatives, otherwise, you can fill in your own. The rest of the sentence re-translates to match.</string>
     <string name="howto_voice_title">Change voice or speed</string>
     <string name="howto_voice_body">Long-press the play button to pick a different voice or adjust playback speed.</string>
 
@@ -313,12 +301,6 @@
     <string name="a11y_translation_output">Translation output</string>
     <string name="a11y_output_textview">Output textview</string>
     <string name="a11y_copy_translation">Copy translation</string>
-    <string name="a11y_alternatives_mode_on">Exit alternatives mode</string>
-    <string name="a11y_alternatives_mode_off">Alternatives mode: tap a word to see other translations</string>
-    <string name="a11y_close_alternatives">Close alternatives</string>
-    <string name="alt_custom_entry">Type your own…</string>
-    <string name="alt_custom_label">Your word</string>
-    <string name="alt_custom_preview_label">Preview</string>
     <string name="a11y_dictionary_mode_on">Exit dictionary mode</string>
     <string name="a11y_dictionary_mode_off">Dictionary mode: tap a word to look it up</string>
     <string name="a11y_source_document">Document</string>

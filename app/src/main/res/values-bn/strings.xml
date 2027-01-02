@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">লেখা শনাক্তকরণ ব্যর্থ</string>
     <string name="ocr_models_missing">লেখা শনাক্তকরণের মডেল অনুপস্থিত। মেরামত করতে অ্যাপে ভাষা ব্যবস্থাপনা খুলুন।</string>
     <string name="assistant_set_source_live">লাইভ স্ক্রিন অনুবাদ ব্যবহার করতে সেটিংসে একটি ডিফল্ট উৎস ভাষা ঠিক করুন।</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">কণ্ঠ মডেল আপডেট করা হচ্ছে</string>
-    <string name="migration_accept_convert">মেনে নিন এবং রূপান্তর করুন</string>
-    <string name="migration_delete_all">বরং সব মুছে ফেলুন</string>
-    <string name="migration_converting">%2$d-এর %1$d রূপান্তর করা হচ্ছে</string>
-    <string name="migration_optimizing">মডেল অপ্টিমাইজ করা হচ্ছে</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">নতুন ফরম্যাটে রূপান্তর করার জন্য আপনার %1$d টি লেখা-থেকে-কণ্ঠ মডেল আছে। এতে আনুমানিক %2$d সেকেন্ড লাগবে। আপনি %3$.0f MB ডিস্ক জায়গা সাশ্রয় করবেন।</item>
-        <item quantity="other">নতুন ফরম্যাটে রূপান্তর করার জন্য আপনার %1$d টি লেখা-থেকে-কণ্ঠ মডেল আছে। এতে আনুমানিক %2$d সেকেন্ড লাগবে। আপনি %3$.0f MB ডিস্ক জায়গা সাশ্রয় করবেন।</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">ফাইল অনুবাদ করা হচ্ছে</string>
     <string name="doc_notif_translated">অনুবাদ করা ফাইল</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">EPUB, PDF এবং TXT ফাইল অনুবাদ করতে Documents ট্যাব খুলুন।</string>
     <string name="howto_dict_title">অভিধানে খুঁজুন</string>
     <string name="howto_dict_body">অনুবাদের যেকোনো শব্দ চেপে ধরে তার অর্থ দেখুন। তথ্য Wiktionary থেকে নেওয়া।</string>
-    <string name="howto_alt_title">বিকল্প শব্দ বেছে নিন</string>
-    <string name="howto_alt_body">বিকল্প বোতামে চাপুন, তারপর যেকোনো শব্দ বদলাতে সেটিতে চাপুন। মডেল কিছু বিকল্প দিতে পারে, না দিলে আপনি নিজের শব্দ লিখতে পারেন। বাক্যের বাকি অংশ মিলিয়ে আবার অনুবাদ হয়।</string>
     <string name="howto_voice_title">কণ্ঠস্বর বা গতি বদলান</string>
     <string name="howto_voice_body">আলাদা ভয়েস বেছে নিতে বা চালানোর গতি বদলাতে প্লে বোতামটি চেপে ধরুন।</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">অনুবাদের ফলাফল</string>
     <string name="a11y_output_textview">আউটপুট লেখা</string>
     <string name="a11y_copy_translation">অনুবাদ কপি করুন</string>
-    <string name="a11y_alternatives_mode_on">বিকল্প মোড থেকে বের হন</string>
-    <string name="a11y_alternatives_mode_off">বিকল্প মোড: অন্য অনুবাদ দেখতে একটি শব্দে চাপুন</string>
-    <string name="a11y_close_alternatives">বিকল্প বন্ধ করুন</string>
-    <string name="alt_custom_entry">নিজের শব্দ লিখুন…</string>
-    <string name="alt_custom_label">আপনার শব্দ</string>
-    <string name="alt_custom_preview_label">প্রিভিউ</string>
     <string name="a11y_dictionary_mode_on">অভিধান মোড থেকে বের হন</string>
     <string name="a11y_dictionary_mode_off">অভিধান মোড: একটি শব্দের অর্থ দেখতে সেটিতে চাপুন</string>
     <string name="a11y_source_document">ডকুমেন্ট</string>

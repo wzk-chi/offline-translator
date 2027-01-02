@@ -160,15 +160,6 @@
     <string name="assistant_ocr_failed">文字認識に失敗しました</string>
     <string name="ocr_models_missing">文字認識モデルがありません。アプリの言語管理を開いて修復してください。</string>
     <string name="assistant_set_source_live">画面のリアルタイム翻訳を使うには、設定で既定の翻訳元の言語を指定してください。</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">音声モデルを更新中</string>
-    <string name="migration_accept_convert">同意して変換</string>
-    <string name="migration_delete_all">代わりにすべて削除</string>
-    <string name="migration_converting">%2$d 件中 %1$d 件を変換中</string>
-    <string name="migration_optimizing">モデルを最適化中</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">新しい形式に変換する音声読み上げモデルが %1$d 件あります。およそ %2$d 秒かかります。ディスク容量を %3$.0f MB 節約できます。</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">ファイルを翻訳中</string>
     <string name="doc_notif_translated">ファイルを翻訳しました</string>
@@ -215,8 +206,6 @@
     <string name="howto_docs_body">ドキュメントタブを開くと、EPUB・PDF・TXT ファイルを翻訳できます。</string>
     <string name="howto_dict_title">辞書で調べる</string>
     <string name="howto_dict_body">翻訳内の単語を長押しすると意味が表示されます。データは Wiktionary を使用しています。</string>
-    <string name="howto_alt_title">別の単語を選ぶ</string>
-    <string name="howto_alt_body">候補ボタンをタップしてから、置き換えたい単語をタップします。モデルが候補を出すこともありますが、出ない場合は自分で入力できます。文の残りの部分は、それに合わせて翻訳し直されます。</string>
     <string name="howto_voice_title">音声や速度を変える</string>
     <string name="howto_voice_body">再生ボタンを長押しすると、別の音声を選んだり再生速度を調整したりできます。</string>
     <!-- feature row labels -->
@@ -249,12 +238,6 @@
     <string name="a11y_translation_output">翻訳結果</string>
     <string name="a11y_output_textview">出力テキスト</string>
     <string name="a11y_copy_translation">翻訳をコピー</string>
-    <string name="a11y_alternatives_mode_on">候補モードを終了</string>
-    <string name="a11y_alternatives_mode_off">候補モード: 単語をタップすると別の訳を表示します</string>
-    <string name="a11y_close_alternatives">候補を閉じる</string>
-    <string name="alt_custom_entry">自分で入力…</string>
-    <string name="alt_custom_label">入力する単語</string>
-    <string name="alt_custom_preview_label">プレビュー</string>
     <string name="a11y_dictionary_mode_on">辞書モードを終了</string>
     <string name="a11y_dictionary_mode_off">辞書モード: 単語をタップして調べます</string>
     <string name="a11y_source_document">ドキュメント</string>

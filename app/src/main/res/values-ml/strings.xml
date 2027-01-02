@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">ചിത്രങ്ങളിലെ ടെക്സ്റ്റ് വായിക്കാനായില്ല</string>
     <string name="ocr_models_missing">ടെക്സ്റ്റ് തിരിച്ചറിയൽ മോഡലുകൾ ഇല്ല. നന്നാക്കാൻ ആപ്പിൽ ഭാഷാ മാനേജ്‌മെന്റ് തുറക്കുക.</string>
     <string name="assistant_set_source_live">തത്സമയ സ്ക്രീൻ വിവർത്തനം ഉപയോഗിക്കാൻ സെറ്റിംഗ്സിൽ ഒരു സ്ഥിരം ഭാഷ സജ്ജമാക്കുക.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">ശബ്ദ മോഡലുകൾ അപ്ഡേറ്റ് ചെയ്യുന്നു</string>
-    <string name="migration_accept_convert">സമ്മതിച്ച് മാറ്റുക</string>
-    <string name="migration_delete_all">പകരം എല്ലാം ഇല്ലാതാക്കുക</string>
-    <string name="migration_converting">%2$d-ൽ %1$d മാറ്റുന്നു</string>
-    <string name="migration_optimizing">മോഡലുകൾ ഒപ്റ്റിമൈസ് ചെയ്യുന്നു</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">പുതിയ ഫോർമാറ്റിലേക്ക് മാറ്റാൻ %1$d ശബ്ദ മോഡൽ നിങ്ങൾക്കുണ്ട്. ഏകദേശം %2$d സെക്കൻഡ് എടുക്കും. %3$.0f MB ഡിസ്ക് സ്ഥലം ലാഭിക്കാം.</item>
-        <item quantity="other">പുതിയ ഫോർമാറ്റിലേക്ക് മാറ്റാൻ %1$d ശബ്ദ മോഡലുകൾ നിങ്ങൾക്കുണ്ട്. ഏകദേശം %2$d സെക്കൻഡ് എടുക്കും. %3$.0f MB ഡിസ്ക് സ്ഥലം ലാഭിക്കാം.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">ഫയൽ വിവർത്തനം ചെയ്യുന്നു</string>
     <string name="doc_notif_translated">ഫയൽ വിവർത്തനം ചെയ്തു</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">ചിത്രങ്ങളോ EPUB, PDF, TXT ഫയലുകളോ വിവർത്തനം ചെയ്യാൻ ഡോക്യുമെന്റ്സ് ടാബ് തുറക്കുക.</string>
     <string name="howto_dict_title">നിഘണ്ടു തിരയൽ</string>
     <string name="howto_dict_body">ഒരു വിവർത്തനത്തിലെ ഏതെങ്കിലും വാക്ക് അമർത്തിപ്പിടിച്ചാൽ അതിന്റെ അർത്ഥം കാണാം. വിവരങ്ങൾ Wiktionary-ൽ നിന്ന്.</string>
-    <string name="howto_alt_title">പകരം വാക്കുകൾ തിരഞ്ഞെടുക്കുക</string>
-    <string name="howto_alt_body">പകരം വാക്കുകളുടെ ബട്ടണിൽ ടാപ്പ് ചെയ്യുക, തുടർന്ന് മാറ്റേണ്ട ഏതെങ്കിലും വാക്കിൽ ടാപ്പ് ചെയ്യുക. മോഡൽ ചില പകരം വാക്കുകൾ നൽകിയേക്കാം; ഇല്ലെങ്കിൽ നിങ്ങൾക്ക് സ്വന്തമായി ഒന്ന് എഴുതാം. അതിന് ചേരുന്ന രീതിയിൽ വാക്യത്തിന്റെ ബാക്കി ഭാഗം വീണ്ടും വിവർത്തനം ചെയ്യപ്പെടും.</string>
     <string name="howto_voice_title">ശബ്ദമോ വേഗതയോ മാറ്റുക</string>
     <string name="howto_voice_body">മറ്റൊരു ശബ്ദം തിരഞ്ഞെടുക്കാനോ പ്ലേബാക്ക് വേഗത ക്രമീകരിക്കാനോ പ്ലേ ബട്ടൺ അമർത്തിപ്പിടിക്കുക.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">വിവർത്തന ഫലം</string>
     <string name="a11y_output_textview">ഔട്ട്പുട്ട് ടെക്സ്റ്റ്</string>
     <string name="a11y_copy_translation">വിവർത്തനം പകർത്തുക</string>
-    <string name="a11y_alternatives_mode_on">പകരം വാക്കുകളുടെ മോഡിൽ നിന്ന് പുറത്തുകടക്കുക</string>
-    <string name="a11y_alternatives_mode_off">പകരം വാക്കുകളുടെ മോഡ്: മറ്റ് വിവർത്തനങ്ങൾ കാണാൻ ഒരു വാക്കിൽ ടാപ്പ് ചെയ്യുക</string>
-    <string name="a11y_close_alternatives">പകരം വാക്കുകൾ അടയ്ക്കുക</string>
-    <string name="alt_custom_entry">സ്വന്തമായി എഴുതുക…</string>
-    <string name="alt_custom_label">നിങ്ങളുടെ വാക്ക്</string>
-    <string name="alt_custom_preview_label">പ്രിവ്യൂ</string>
     <string name="a11y_dictionary_mode_on">നിഘണ്ടു മോഡിൽ നിന്ന് പുറത്തുകടക്കുക</string>
     <string name="a11y_dictionary_mode_off">നിഘണ്ടു മോഡ്: ഒരു വാക്കിന്റെ അർത്ഥം കാണാൻ അതിൽ ടാപ്പ് ചെയ്യുക</string>
     <string name="a11y_source_document">ഡോക്യുമെന്റ്</string>

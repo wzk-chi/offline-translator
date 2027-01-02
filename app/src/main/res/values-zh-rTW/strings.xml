@@ -165,15 +165,6 @@
     <string name="assistant_ocr_failed">文字辨識失敗</string>
     <string name="ocr_models_missing">缺少文字辨識模型。請在應用程式中開啟語言管理進行修復。</string>
     <string name="assistant_set_source_live">在設定中設定預設來源語言即可使用即時螢幕翻譯。</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">正在更新語音模型</string>
-    <string name="migration_accept_convert">接受並轉換</string>
-    <string name="migration_delete_all">改為全部刪除</string>
-    <string name="migration_converting">正在轉換第 %1$d / %2$d 個</string>
-    <string name="migration_optimizing">正在最佳化模型</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="other">你有 %1$d 個語音合成模型需要轉換為新格式。大約需要 %2$d 秒。你將節省 %3$.0f MB 的磁碟空間。</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">正在翻譯檔案</string>
     <string name="doc_notif_translated">已翻譯檔案</string>
@@ -220,8 +211,6 @@
     <string name="howto_docs_body">開啟「文件」分頁即可翻譯圖片或 EPUB、PDF 與 TXT 檔案。</string>
     <string name="howto_dict_title">詞典查詢</string>
     <string name="howto_dict_body">長按譯文中的任何字詞即可查看釋義。資料來自 Wiktionary。</string>
-    <string name="howto_alt_title">選擇替代字詞</string>
-    <string name="howto_alt_body">輕觸替代字詞按鈕，然後輕觸任何字詞即可替換。模型可能會提供一些替代選項，如果沒有，你也可以自行輸入。句子的其餘部分會重新翻譯以保持通順。</string>
     <string name="howto_voice_title">變更語音或速度</string>
     <string name="howto_voice_body">長按播放按鈕即可選擇不同的語音或調整播放速度。</string>
     <!-- feature row labels -->
@@ -256,12 +245,6 @@
     <string name="a11y_translation_output">翻譯結果</string>
     <string name="a11y_output_textview">輸出文字</string>
     <string name="a11y_copy_translation">複製譯文</string>
-    <string name="a11y_alternatives_mode_on">退出替代字詞模式</string>
-    <string name="a11y_alternatives_mode_off">替代字詞模式：輕觸字詞以查看其他譯法</string>
-    <string name="a11y_close_alternatives">關閉替代字詞</string>
-    <string name="alt_custom_entry">自行輸入…</string>
-    <string name="alt_custom_label">你的字詞</string>
-    <string name="alt_custom_preview_label">預覽</string>
     <string name="a11y_dictionary_mode_on">退出詞典模式</string>
     <string name="a11y_dictionary_mode_off">詞典模式：輕觸字詞以查詢</string>
     <string name="a11y_source_document">文件</string>

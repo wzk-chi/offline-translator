@@ -151,20 +151,6 @@
     <string name="assistant_ocr_failed">فشل التعرُّف على النص</string>
     <string name="ocr_models_missing">ملفات التعرُّف على النص مفقودة. افتح إدارة اللغات في التطبيق للإصلاح.</string>
     <string name="assistant_set_source_live">حدّد لغة مصدر افتراضية في الإعدادات لاستخدام الترجمة المباشرة للشاشة.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">يحدِّث نماذج الكلام</string>
-    <string name="migration_accept_convert">اقبل وحوّل</string>
-    <string name="migration_delete_all">احذف الكل بدلاً من ذلك</string>
-    <string name="migration_converting">يحوّل %1$d من %2$d</string>
-    <string name="migration_optimizing">يحسِّن النماذج</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="zero">ليس لديك أي نماذج تحويل نص إلى كلام للتحويل إلى التنسيق الجديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-        <item quantity="one">لديك نموذج تحويل نص إلى كلام واحد %1$d للتحويل إلى تنسيق جديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-        <item quantity="two">لديك نموذجا تحويل نص إلى كلام %1$d للتحويل إلى تنسيق جديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-        <item quantity="few">لديك %1$d نماذج تحويل نص إلى كلام للتحويل إلى تنسيق جديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-        <item quantity="many">لديك %1$d نموذجًا لتحويل النص إلى كلام للتحويل إلى تنسيق جديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-        <item quantity="other">لديك %1$d نموذج تحويل نص إلى كلام للتحويل إلى تنسيق جديد. سيستغرق الأمر حوالي %2$d ثانية. ستوفّر %3$.0f ميجابايت من مساحة القرص.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">يترجم الملف</string>
     <string name="doc_notif_translated">تُرجم الملف</string>
@@ -295,14 +281,6 @@
     <string name="a11y_remove_target_language">أزِل اللغة المستهدفة</string>
     <string name="feature_unavailable_tts">ميزة تحويل النص إلى كلام غير متوفرة، نزّلها من صفحة إدارة اللغات</string>
     <string name="feature_unavailable_dictionary">القاموس غير متوفر، نزّلها من صفحة إدارة اللغات</string>
-    <string name="howto_alt_title">اختر كلمات بديلة</string>
-    <string name="howto_alt_body">انقر على زر البدائل، ثم اضغط على أي كلمة لاستبدالها. قد يقدم النموذج بعض البدائل، وإلا فيمكنك إدخال بدائلك. وسيتم إعادة ترجمة بقية الجملة لتتوافق مع ذلك.</string>
-    <string name="a11y_alternatives_mode_on">اخرج من وضع البدائل</string>
-    <string name="a11y_alternatives_mode_off">وضع البدائل: انقر على كلمة ما للاطّلاع على ترجمات أخرى</string>
-    <string name="a11y_close_alternatives">أغلِق البدائل</string>
-    <string name="alt_custom_entry">اكتب ما تريد…</string>
-    <string name="alt_custom_label">كلمتك</string>
-    <string name="alt_custom_preview_label">معاينة</string>
     <string name="a11y_dictionary_mode_on">اخرج من وضع القاموس</string>
     <string name="a11y_dictionary_mode_off">وضع القاموس: انقر على كلمة ما للبحث عنها</string>
     <string name="settings_http_server">فعِّل خادم HTTP متوافق مع LibreTranslate</string>

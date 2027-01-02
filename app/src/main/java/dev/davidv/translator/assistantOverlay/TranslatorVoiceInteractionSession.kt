@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.WindowInsetsCompat
 import dev.davidv.translator.CatalogRepository
-import dev.davidv.translator.LanguageAvailabilityState
 import dev.davidv.translator.LanguageMetadataManager
 import dev.davidv.translator.MainActivity
 import dev.davidv.translator.OverlayLanguageSelection
@@ -88,7 +87,7 @@ class TranslatorVoiceInteractionSession(
   private var captureTimeoutJob: Job? = null
   private var statusHideJob: Job? = null
   private var selection =
-    OverlayLanguageSelection.initial(LanguageAvailabilityState.of(catalogRepository.catalog.value), settingsManager.settings.value)
+    OverlayLanguageSelection.initial(catalogRepository.catalog.value.availability, settingsManager.settings.value)
 
   // The interactive image surface, hosted in a ComposeView over the screenshot backdrop: it shows
   // the screenshot with the scan animation while OCR runs, then the translated image with the
@@ -615,7 +614,7 @@ class TranslatorVoiceInteractionSession(
   }
 
   private fun showLanguagePicker(side: OverlayLanguageSide) {
-    val availability = LanguageAvailabilityState.of(catalogRepository.catalog.value)
+    val availability = catalogRepository.catalog.value.availability
     val languages = overlayPickerLanguages(availability.forPicker(settingsManager.settings.value.downloadedLanguagesOnly), languageMetadataManager.metadata.value, side)
     menuManager?.showLanguagePicker(side, selection, languages) { applySelection(it) }
   }

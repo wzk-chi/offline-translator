@@ -64,33 +64,33 @@ sealed interface DownloadRequest {
   data class Core(
     val language: Language,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Core(language)
+    override val id: DownloadId = DownloadId.Core(language)
   }
 
   data class Dictionary(
     val language: Language,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Dictionary(language)
+    override val id: DownloadId = DownloadId.Dictionary(language)
   }
 
   data class Tts(
     val language: Language,
     val packId: String,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Tts(language, packId)
+    override val id: DownloadId = DownloadId.Tts(language, packId)
   }
 
   data class Asr(
     val language: Language,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Asr(language)
+    override val id: DownloadId = DownloadId.Asr(language)
   }
 
   data class OcrUpgrade(
     val languages: List<Language>,
     val engine: String,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.OcrUpgrade(engine)
+    override val id: DownloadId = DownloadId.OcrUpgrade(engine)
   }
 
   data class Model(
@@ -99,27 +99,27 @@ sealed interface DownloadRequest {
     val remove: Boolean = false,
     val importUri: android.net.Uri? = null,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Model
+    override val id: DownloadId = DownloadId.Model
   }
 
   data class TtsUpgrade(
     val languages: List<Language>,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.TtsUpgrade
+    override val id: DownloadId = DownloadId.TtsUpgrade
   }
 
   data class Support(
     val kind: SupportKind,
   ) : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Support(kind)
+    override val id: DownloadId = DownloadId.Support(kind)
   }
 
   data object Repair : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Repair
+    override val id: DownloadId = DownloadId.Repair
   }
 
   data object Catalog : DownloadRequest {
-    override val id: DownloadId get() = DownloadId.Catalog
+    override val id: DownloadId = DownloadId.Catalog
   }
 }
 

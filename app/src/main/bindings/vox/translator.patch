@@ -24,7 +24,7 @@
      }
  
      pub fn pack_size_bytes(&self, pack_id: &str) -> u64 {
-@@ -797,11 +796,14 @@
+@@ -797,11 +796,20 @@
      }
  
      pub fn can_swap_languages(&self, from_code: &LanguageCode, to_code: &LanguageCode) -> bool {
@@ -37,14 +37,20 @@
 +            && Self::vox_code(to_code.as_str()).is_some()
 +    }
 +
-+    pub fn vox_code(code: &str) -> Option<&'static str> {
++    // Only the final file has passed verification and trial translation.
++    pub const VOX_MODEL: &'static str = "vox/model.gguf";
++
++    pub fn vox_codes() -> &'static HashMap<String, String> {
 +        static CODES: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
 +        CODES.get_or_init(|| serde_json::from_str(include_str!("vox_languages.json")).unwrap())
-+            .get(code).map(String::as_str)
++    }
++
++    pub fn vox_code(code: &str) -> Option<&'static str> {
++        Self::vox_codes().get(code).map(String::as_str)
      }
  
      pub(crate) fn root_pack_ids_for_feature(
-@@ -818,13 +820,6 @@
+@@ -818,13 +826,6 @@
      pub(crate) fn core_pack_ids_for_language(&self, language_code: &str) -> HashSet<String> {
          let language_code = LanguageCode::from(language_code);
          let mut pack_ids = HashSet::new();
@@ -60,13 +66,11 @@
                  .iter()
 --- a/crates/translator-core/src/catalog_planner.rs
 +++ b/crates/translator-core/src/catalog_planner.rs
-@@ -317,9 +317,18 @@
+@@ -317,9 +317,16 @@
          let _ = resolver.status(pack_id);
      }
  
-+    let model_dir = std::path::Path::new(&base_dir).join("hy-mt3");
-+    let active = std::fs::read_to_string(model_dir.join("active")).unwrap_or_default();
-+    let ready = active == "vox" && model_dir.join("vox.gguf")
++    let ready = std::path::Path::new(&base_dir).join(LanguageCatalog::VOX_MODEL)
 +        .metadata().is_ok_and(|m| m.len() == 362850848);
      let availability_by_code = compute_language_availability(&catalog, &mut resolver)
          .into_iter()
@@ -80,7 +84,7 @@
          .collect::<HashMap<_, _>>();
  
      let pack_statuses = pack_ids
-@@ -796,22 +805,8 @@
+@@ -796,22 +803,8 @@
          return true;
      }
  
@@ -105,7 +109,7 @@
  }
  
  pub(crate) fn installed_tts_pack_id_for_language<C>(
-@@ -850,10 +845,9 @@
+@@ -850,10 +843,9 @@
              .asr
              .as_ref()
              .is_some_and(|asr| resolver.is_installed(&asr.pack_id));
@@ -119,7 +123,7 @@
                  ocr_files: any_ocr_installed,
                  dictionary_files: dictionary_pack_id
                      .as_deref()
-@@ -865,29 +859,6 @@
+@@ -865,29 +857,6 @@
                  )
                  .is_some(),
                  asr_files,

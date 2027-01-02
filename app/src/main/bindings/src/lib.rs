@@ -47,8 +47,13 @@ pub(crate) fn init_logging() {
 pub(crate) fn init_logging() {}
 
 #[uniffi::export]
-pub fn set_vox_active(base: String, enable: bool) -> bool {
-    translator::bergamot::activate(&base, enable)
+pub fn install_vox_model(base: String) -> bool {
+    translator::bergamot::install(&base)
+}
+
+#[uniffi::export]
+pub fn uninstall_vox_model(base: String) -> bool {
+    translator::bergamot::uninstall(&base)
 }
 
 #[uniffi::export]
@@ -57,6 +62,6 @@ pub fn release_vox_model(low_memory: bool) {
 }
 
 #[uniffi::export]
-pub fn vox_supports_language(code: String) -> bool {
-    translator::catalog::LanguageCatalog::vox_code(&code).is_some()
+pub fn vox_language_codes() -> Vec<String> {
+    translator::catalog::LanguageCatalog::vox_codes().keys().cloned().collect()
 }

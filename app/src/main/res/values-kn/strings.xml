@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">ಚಿತ್ರದಲ್ಲಿನ ಪಠ್ಯ ಗುರುತಿಸಲು ವಿಫಲವಾಯಿತು</string>
     <string name="ocr_models_missing">ಪಠ್ಯ ಗುರುತಿಸುವಿಕೆ ಮಾದರಿಗಳು ಕಾಣೆಯಾಗಿವೆ. ದುರಸ್ತಿ ಮಾಡಲು ಆ್ಯಪ್‌ನಲ್ಲಿ ಭಾಷಾ ನಿರ್ವಹಣೆ ತೆರೆಯಿರಿ.</string>
     <string name="assistant_set_source_live">ಲೈವ್ ಪರದೆ ಅನುವಾದ ಬಳಸಲು ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಪೂರ್ವನಿಯೋಜಿತ ಮೂಲ ಭಾಷೆಯನ್ನು ಹೊಂದಿಸಿ.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">ಧ್ವನಿ ಮಾದರಿಗಳನ್ನು ಅಪ್‌ಡೇಟ್ ಮಾಡಲಾಗುತ್ತಿದೆ</string>
-    <string name="migration_accept_convert">ಒಪ್ಪಿ ಪರಿವರ್ತಿಸಿ</string>
-    <string name="migration_delete_all">ಬದಲಿಗೆ ಎಲ್ಲವನ್ನೂ ಅಳಿಸಿ</string>
-    <string name="migration_converting">%2$d ರಲ್ಲಿ %1$d ಪರಿವರ್ತಿಸಲಾಗುತ್ತಿದೆ</string>
-    <string name="migration_optimizing">ಮಾದರಿಗಳನ್ನು ಆಪ್ಟಿಮೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">ಹೊಸ ಫಾರ್ಮ್ಯಾಟ್‌ಗೆ ಪರಿವರ್ತಿಸಲು ನಿಮ್ಮ ಬಳಿ %1$d ಧ್ವನಿ ಮಾದರಿ ಇದೆ. ಇದಕ್ಕೆ ಸುಮಾರು %2$d ಸೆಕೆಂಡ್‌ಗಳು ಬೇಕಾಗುತ್ತದೆ. ನೀವು %3$.0f MB ಡಿಸ್ಕ್ ಜಾಗವನ್ನು ಉಳಿಸುತ್ತೀರಿ.</item>
-        <item quantity="other">ಹೊಸ ಫಾರ್ಮ್ಯಾಟ್‌ಗೆ ಪರಿವರ್ತಿಸಲು ನಿಮ್ಮ ಬಳಿ %1$d ಧ್ವನಿ ಮಾದರಿಗಳು ಇವೆ. ಇದಕ್ಕೆ ಸುಮಾರು %2$d ಸೆಕೆಂಡ್‌ಗಳು ಬೇಕಾಗುತ್ತದೆ. ನೀವು %3$.0f MB ಡಿಸ್ಕ್ ಜಾಗವನ್ನು ಉಳಿಸುತ್ತೀರಿ.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">ಫೈಲ್ ಅನುವಾದಿಸಲಾಗುತ್ತಿದೆ</string>
     <string name="doc_notif_translated">ಅನುವಾದಿಸಿದ ಫೈಲ್</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">ಚಿತ್ರಗಳು ಅಥವಾ EPUB, PDF ಮತ್ತು TXT ಫೈಲ್‌ಗಳನ್ನು ಅನುವಾದಿಸಲು Documents ಟ್ಯಾಬ್ ತೆರೆಯಿರಿ.</string>
     <string name="howto_dict_title">ನಿಘಂಟು ಹುಡುಕಾಟ</string>
     <string name="howto_dict_body">ಅನುವಾದದಲ್ಲಿನ ಯಾವುದೇ ಪದವನ್ನು ಒತ್ತಿ ಹಿಡಿದು ಅದರ ಅರ್ಥವನ್ನು ನೋಡಿ. ಡೇಟಾ Wiktionary ನಿಂದ ಪಡೆಯಲಾಗಿದೆ.</string>
-    <string name="howto_alt_title">ಪರ್ಯಾಯ ಪದಗಳನ್ನು ಆರಿಸಿ</string>
-    <string name="howto_alt_body">ಪರ್ಯಾಯಗಳ ಬಟನ್ ಟ್ಯಾಪ್ ಮಾಡಿ, ನಂತರ ಯಾವುದೇ ಪದವನ್ನು ಬದಲಿಸಲು ಅದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ. ಮಾದರಿ ಕೆಲವು ಪರ್ಯಾಯಗಳನ್ನು ನೀಡಬಹುದು; ಇಲ್ಲದಿದ್ದರೆ ನೀವೇ ಒಂದು ಪದವನ್ನು ಬರೆಯಬಹುದು. ಅದಕ್ಕೆ ಹೊಂದುವಂತೆ ವಾಕ್ಯದ ಉಳಿದ ಭಾಗ ಮತ್ತೆ ಅನುವಾದವಾಗುತ್ತದೆ.</string>
     <string name="howto_voice_title">ಧ್ವನಿ ಅಥವಾ ವೇಗ ಬದಲಿಸಿ</string>
     <string name="howto_voice_body">ಬೇರೆ ಧ್ವನಿ ಆಯ್ಕೆ ಮಾಡಲು ಅಥವಾ ಪ್ಲೇಬ್ಯಾಕ್ ವೇಗ ಹೊಂದಿಸಲು ಪ್ಲೇ ಬಟನ್ ಅನ್ನು ಒತ್ತಿ ಹಿಡಿಯಿರಿ.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">ಅನುವಾದ ಫಲಿತಾಂಶ</string>
     <string name="a11y_output_textview">ಔಟ್‌ಪುಟ್ ಪಠ್ಯ</string>
     <string name="a11y_copy_translation">ಅನುವಾದ ನಕಲಿಸಿ</string>
-    <string name="a11y_alternatives_mode_on">ಪರ್ಯಾಯಗಳ ಮೋಡ್‌ನಿಂದ ನಿರ್ಗಮಿಸಿ</string>
-    <string name="a11y_alternatives_mode_off">ಪರ್ಯಾಯಗಳ ಮೋಡ್: ಬೇರೆ ಅನುವಾದಗಳನ್ನು ನೋಡಲು ಪದವನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
-    <string name="a11y_close_alternatives">ಪರ್ಯಾಯಗಳನ್ನು ಮುಚ್ಚಿ</string>
-    <string name="alt_custom_entry">ನೀವೇ ಬರೆಯಿರಿ…</string>
-    <string name="alt_custom_label">ನಿಮ್ಮ ಪದ</string>
-    <string name="alt_custom_preview_label">ಮುನ್ನೋಟ</string>
     <string name="a11y_dictionary_mode_on">ನಿಘಂಟು ಮೋಡ್‌ನಿಂದ ನಿರ್ಗಮಿಸಿ</string>
     <string name="a11y_dictionary_mode_off">ನಿಘಂಟು ಮೋಡ್: ಪದದ ಅರ್ಥ ನೋಡಲು ಅದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
     <string name="a11y_source_document">ಡಾಕ್ಯುಮೆಂಟ್</string>

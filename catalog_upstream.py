@@ -209,27 +209,6 @@ LANGUAGE_SCRIPTS = {
     "zh_hant": "Hant",
 }
 
-MODEL_TYPE_PRIORITY = {
-    "tiny": 1,
-    "base": 2,
-    "base-memory": 3,
-}
-
-RELEASE_STATUS_PRIORITY = {
-    "Release Android": 4,
-    "Release": 3,
-    "Release Desktop": 2,
-    "Nightly": 1,
-}
-
-MANIFEST_FILE_TYPES = {
-    "model": "model",
-    "lexicalShortlist": "lex",
-    "vocab": "vocab",
-    "srcVocab": "srcVocab",
-    "trgVocab": "tgtVocab",
-}
-
 DICTIONARY_CODE_OVERRIDES = {
     "zh_hant": "zh",
     "bs": "hr",
@@ -240,15 +219,6 @@ EXTRA_FILES = {
     "ja": ["mucab.bin"],
 }
 
-def select_best_entry(entries: list[dict]) -> dict:
-    def rank(entry: dict) -> tuple[int, int]:
-        release = RELEASE_STATUS_PRIORITY.get(entry.get("releaseStatus"), 0)
-        architecture = MODEL_TYPE_PRIORITY.get(entry.get("architecture", ""), 0)
-        return (release, architecture)
-
-    return max(entries, key=rank)
-
-
 def build_language_index(
     *,
     dictionary_base_url: str = DICTIONARY_BASE_URL,
@@ -256,7 +226,7 @@ def build_language_index(
 ) -> dict:
     languages = []
     for lang_code in sorted(LANGUAGE_NAMES):
-        if lang_code not in LANGUAGE_NAMES or lang_code not in LANGUAGE_SCRIPTS:
+        if lang_code not in LANGUAGE_SCRIPTS:
             continue
 
         languages.append(
@@ -291,7 +261,7 @@ def build_source_catalog(
     language_index = build_language_index(
         dictionary_version=dictionary_index["version"],
     )
-    base_catalog = catalog_base.convert_v1_to_v2(language_index, dictionary_index)
+    base_catalog = catalog_base.build_base_catalog(language_index, dictionary_index)
     catalog = catalog_tts.merge_tts(
         base_catalog=base_catalog,
         voices=voices,
@@ -305,15 +275,13 @@ def build_source_catalog(
     catalog_ppocr.add_ppocr_packs(catalog)
     catalog_asr.add_asr_packs(catalog)
     # Add text-only variants after resolving the existing auxiliary resources.
-    assets = Path(__file__).parent / "app/src/main/bindings/hy"
-    names = catalog_base.load_json(assets / "languages.json")
-    for code, tag in catalog_base.load_json(assets / "vox_languages.json").items():
-        name = names[code]
-        if code not in catalog["languages"]:
-            catalog["languages"][code] = {
-                "meta": {"code": code, "name": name, "shortName": name, "script": tag.split("_")[1]},
-                "assets": {},
-            }
+    tags = catalog_base.load_json(Path(__file__).parent / "app/src/main/bindings/vox/vox_languages.json")
+    for code in sorted(tags.keys() - catalog["languages"].keys()):
+        name = {"km": "高棉语", "my": "缅甸语"}[code]
+        catalog["languages"][code] = {
+            "meta": {"code": code, "name": name, "shortName": name, "script": tags[code].split("_")[1]},
+            "assets": {},
+        }
     catalog_mirror.apply_mirror_paths(catalog)
     catalog.setdefault("sources", {})
     catalog["sources"].update(

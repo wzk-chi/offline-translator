@@ -30,7 +30,7 @@ class FlippedCardInputTest {
     compose.setContent {
       TranslatorTheme {
         TranslationField(
-          text = TranslatedText("Hello", null, source = "Hola"),
+          text = TranslatedText("Hello", null),
           flippedHint = "Hold the microphone",
           dictionaryAvailable = true,
           speakerAvailable = true,
@@ -41,7 +41,6 @@ class FlippedCardInputTest {
     compose.onNodeWithContentDescription(context.getString(R.string.a11y_speak_translation)).assertIsDisplayed()
     compose.onNodeWithContentDescription(context.getString(R.string.a11y_copy_translation)).assertIsDisplayed()
     compose.onNodeWithContentDescription(context.getString(R.string.a11y_dictionary_mode_off)).assertDoesNotExist()
-    compose.onNodeWithContentDescription(context.getString(R.string.a11y_alternatives_mode_off)).assertDoesNotExist()
   }
 
   @Test

@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import dev.davidv.translator.*
 import dev.davidv.translator.R
 import java.util.Locale
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,22 +32,22 @@ private fun bytesLabel(size: Long): String =
   if (size >= 1_000_000_000L) "%.2f GB".format(size / 1e9) else "%.1f MB".format(size / 1e6)
 
 @Composable
-private fun ModelInfo(store: VoxModelStore) {
+private fun ModelInfo(needsImport: Boolean) {
   val uriHandler = LocalUriHandler.current
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(stringResource(R.string.hy_vox) + " · " + bytesLabel(VoxModel.bytes), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.hy_vox_desc), style = MaterialTheme.typography.bodyMedium)
-    if (store.needsImport) {
-      Text(stringResource(R.string.hy_get_vox), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(R.string.vox_name) + " · " + bytesLabel(VoxModel.bytes), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.vox_description), style = MaterialTheme.typography.bodyMedium)
+    if (needsImport) {
+      Text(stringResource(R.string.vox_instructions), style = MaterialTheme.typography.bodySmall)
       TextButton(onClick = { uriHandler.openUri(VoxModel.page) }) {
-        Text(stringResource(R.string.hy_official))
+        Text(stringResource(R.string.vox_official))
       }
     }
   }
 }
 
 @Composable
-private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -> Unit {
+private fun confirmTransfer(manager: DownloadManager, needsImport: Boolean): (DownloadRequest.Model) -> Unit {
   val network = LocalContext.current.getSystemService(ConnectivityManager::class.java)
   var waiting by remember { mutableStateOf<DownloadRequest.Model?>(null) }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -58,7 +57,7 @@ private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -
     }
   }
   fun start(request: DownloadRequest.Model) {
-    if (!request.remove && manager.modelStore.needsImport) {
+    if (!request.remove && needsImport) {
       manager.awaitModelFile(request)
       picker.launch(arrayOf("*/*"))
     } else {
@@ -68,13 +67,13 @@ private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -
   waiting?.let { request ->
     AlertDialog(
       onDismissRequest = { waiting = null },
-      title = { Text(stringResource(R.string.hy_metered)) },
-      text = { Text(stringResource(R.string.hy_data)) },
+      title = { Text(stringResource(R.string.vox_metered)) },
+      text = { Text(stringResource(R.string.vox_data)) },
       confirmButton = {
-        TextButton(onClick = { waiting = null; start(request) }) { Text(stringResource(R.string.hy_download)) }
+        TextButton(onClick = { waiting = null; start(request) }) { Text(stringResource(R.string.vox_download)) }
       },
       dismissButton = {
-        TextButton(onClick = { waiting = null }) { Text(stringResource(R.string.hy_later)) }
+        TextButton(onClick = { waiting = null }) { Text(stringResource(R.string.vox_later)) }
       },
     )
   }
@@ -86,20 +85,25 @@ private fun confirmTransfer(manager: DownloadManager): (DownloadRequest.Model) -
 }
 
 @Composable
-private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pending: DownloadRequest.Model) {
-  val transfer = confirmTransfer(manager)
+private fun ModelProgress(
+  manager: DownloadManager,
+  pending: DownloadRequest.Model,
+  transfer: (DownloadRequest.Model) -> Unit,
+) {
+  val downloads by manager.state.collectAsState()
+  val status = downloads[DownloadId.Model]
   val running = status is DownloadStatus.Running || status == DownloadStatus.Queued
   val verifying = status is DownloadStatus.Running && status.done == status.total
   val title = when {
-    pending.remove -> R.string.hy_removing
-    verifying -> R.string.hy_verifying
-    else -> R.string.hy_installing
+    pending.remove -> R.string.vox_removing
+    verifying -> R.string.vox_verifying
+    else -> R.string.vox_installing
   }
   Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
     if (status is DownloadStatus.Failed) {
       Text(status.reason, color = MaterialTheme.colorScheme.error)
     } else {
-      Text(stringResource(if (running) title else R.string.hy_paused))
+      Text(stringResource(if (running) title else R.string.vox_paused))
     }
     if (status is DownloadStatus.Running && !verifying) {
       LinearProgressIndicator(progress = { status.fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
@@ -108,7 +112,7 @@ private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pen
     if (!verifying && !(running && pending.remove)) {
       Row {
         if (!running) {
-          TextButton(onClick = { transfer(pending) }) { Text(stringResource(R.string.hy_resume)) }
+          TextButton(onClick = { transfer(pending) }) { Text(stringResource(R.string.vox_resume)) }
         }
         TextButton(onClick = { manager.abandonModel() }) {
           Text(stringResource(R.string.common_cancel))
@@ -121,94 +125,50 @@ private fun ModelProgress(manager: DownloadManager, status: DownloadStatus?, pen
 @Composable
 internal fun ModelManagement(manager: DownloadManager, catalog: LanguageCatalog) {
   val pending by manager.pendingModel.collectAsState()
-  val state by manager.state.collectAsState()
-  val transfer = confirmTransfer(manager)
-  val store = remember(catalog.baseDir) { manager.modelStore }
-  var dialog by rememberSaveable(catalog.baseDir) { mutableStateOf("") }
-  if (pending != null) {
-    ModelProgress(manager, state[DownloadId.Model], pending ?: return)
+  val installed = catalog.availability.hasLanguages
+  val needsImport = !installed && !BuildConfig.BUNDLED_VOX
+  val transfer = confirmTransfer(manager, needsImport)
+  val action = when {
+    installed -> R.string.vox_remove
+    needsImport -> R.string.vox_import
+    else -> R.string.vox_start
+  }
+  var showDialog by rememberSaveable(catalog.baseDir, installed) { mutableStateOf(false) }
+  pending?.let {
+    ModelProgress(manager, it, transfer)
     return
   }
-  val installed = remember(store, catalog, pending) { store.installed }
-  val active = catalog.availability.hasLanguages
   Column(Modifier.fillMaxWidth()) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
-        Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.hy_vox) + " · " + bytesLabel(VoxModel.bytes))
+        Text(stringResource(R.string.vox_model), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.vox_name) + " · " + bytesLabel(VoxModel.bytes))
       }
-      if (!active && VoxModel.supported) {
-        TextButton(onClick = { dialog = "install" }) {
-          Text(stringResource(if (store.needsImport) R.string.hy_import else R.string.hy_start))
-        }
-      }
-      if (installed) {
-        TextButton(onClick = { dialog = "remove" }) { Text(stringResource(R.string.hy_remove)) }
+      if (installed || VoxModel.supported) {
+        TextButton(onClick = { showDialog = true }) { Text(stringResource(action)) }
       }
     }
-    if (!VoxModel.supported) Text(stringResource(R.string.hy_unsupported))
-    OldModelCleanup(store)
+    if (!VoxModel.supported) Text(stringResource(R.string.vox_unsupported))
   }
-  if (dialog.isEmpty()) return
-  val action = when (dialog) {
-    "remove" -> R.string.hy_remove
-    else -> if (store.needsImport) R.string.hy_import else R.string.hy_start
-  }
+  if (!showDialog) return
   AlertDialog(
-    onDismissRequest = { dialog = "" },
+    onDismissRequest = { showDialog = false },
     title = { Text(stringResource(action)) },
     text = {
-      when (dialog) {
-        "remove" -> Text(stringResource(R.string.hy_remove_confirm))
-        else -> Column(Modifier.verticalScroll(rememberScrollState())) { ModelInfo(store) }
+      if (installed) {
+        Text(stringResource(R.string.vox_remove_confirm))
+      } else {
+        Column(Modifier.verticalScroll(rememberScrollState())) { ModelInfo(needsImport) }
       }
     },
     confirmButton = {
       TextButton(onClick = {
-        transfer(DownloadRequest.Model(remove = dialog == "remove"))
-        dialog = ""
+        transfer(DownloadRequest.Model(remove = installed))
+        showDialog = false
       }) { Text(stringResource(action)) }
     },
-    dismissButton = { TextButton(onClick = { dialog = "" }) { Text(stringResource(R.string.common_cancel)) } },
+    dismissButton = { TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.common_cancel)) } },
   )
-}
-
-@Composable
-private fun OldModelCleanup(store: VoxModelStore) {
-  val scope = rememberCoroutineScope()
-  var confirm by remember(store) { mutableStateOf(false) }
-  var failed by remember(store) { mutableStateOf(false) }
-  var size by remember(store) { mutableStateOf<Long?>(null) }
-  LaunchedEffect(store) { size = withContext(Dispatchers.IO) { store.oldModelBytes() } }
-  val bytes = size ?: return
-  TextButton(onClick = { confirm = true }) {
-    Text(stringResource(R.string.hy_cleanup) + " · " + bytesLabel(bytes))
-  }
-  if (failed) Text(stringResource(R.string.hy_remove_failed), color = MaterialTheme.colorScheme.error)
-  if (confirm) {
-    AlertDialog(
-      onDismissRequest = { confirm = false },
-      title = { Text(stringResource(R.string.hy_cleanup)) },
-      text = { Text(stringResource(R.string.hy_cleanup_confirm)) },
-      confirmButton = {
-        TextButton(onClick = {
-          confirm = false
-          size = null
-          scope.launch {
-            size = withContext(Dispatchers.IO) { store.removeOldModels() }
-            failed = size != null
-          }
-        }) { Text(stringResource(R.string.hy_cleanup)) }
-      },
-      dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
-    )
-  }
-}
-
-private fun LanguageAssetRow.options() = buildMap {
-  if (asrVisible) put(Feature.ASR, R.string.feature_asr)
-  if (ttsVisible) put(Feature.TTS, R.string.feature_tts)
-  if (dictionaryVisible) put(Feature.DICTIONARY, R.string.feature_dictionary)
 }
 
 @Composable
@@ -222,16 +182,13 @@ internal fun LanguageSetupContent(
 ) {
   val catalog by languageStateManager.catalog.collectAsState()
   val metadata by languageMetadataManager.metadata.collectAsState()
-  val transfer = confirmTransfer(downloadManager)
-  val downloads by downloadManager.state.collectAsState()
   val pending by downloadManager.pendingModel.collectAsState()
-  val store = remember(catalog.baseDir) { downloadManager.modelStore }
+  val needsImport = !catalog.availability.hasLanguages && !BuildConfig.BUNDLED_VOX
+  val transfer = confirmTransfer(downloadManager, needsImport)
   var choosingLanguages by rememberSaveable { mutableStateOf(false) }
   val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-  val rows by produceState<List<LanguageAssetRow>>(emptyList(), catalog, locale) {
-    value = withContext(Dispatchers.Default) {
-      buildAssetIndex(catalog, locale, includeTextOnly = true).rows
-    }
+  val rows by produceState<List<LanguageAssetRow>>(emptyList(), catalog, locale, choosingLanguages) {
+    if (choosingLanguages) value = buildAssetRows(catalog, locale, forSetup = true)
   }
   val byCode = remember(rows) { rows.associateBy { it.language.code } }
   var selected by rememberSaveable { mutableStateOf<List<String>?>(null) }
@@ -252,34 +209,34 @@ internal fun LanguageSetupContent(
       selected = saved.takeIf { it.size == 2 } ?: listOf(system).filter { it in byCode }
     }
   }
-  val codes = selected.orEmpty().filter { it in byCode }
+  val codes = remember(selected, byCode) { selected.orEmpty().filter { it in byCode } }
   BackHandler(enabled = choosingLanguages && pending == null) { choosingLanguages = false }
   Column(modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
     val request = pending
     when {
-      request != null -> ModelProgress(downloadManager, downloads[DownloadId.Model], request)
+      request != null -> ModelProgress(downloadManager, request, transfer)
       catalog.availability.hasLanguages -> {
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_done)) }
       }
-      !VoxModel.supported -> Text(stringResource(R.string.hy_unsupported))
+      !VoxModel.supported -> Text(stringResource(R.string.vox_unsupported))
       !choosingLanguages -> {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-          Text(stringResource(R.string.hy_model), style = MaterialTheme.typography.headlineSmall)
-          ModelInfo(store)
-          OldModelCleanup(store)
+          Text(stringResource(R.string.vox_model), style = MaterialTheme.typography.headlineSmall)
+          ModelInfo(needsImport)
         }
         Button(onClick = { choosingLanguages = true }, modifier = Modifier.fillMaxWidth()) {
-          Text(stringResource(R.string.hy_languages))
+          Text(stringResource(R.string.vox_languages))
         }
       }
       else -> {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = { choosingLanguages = false }) { Text(stringResource(R.string.hy_back)) }
-          Text(stringResource(R.string.hy_languages), style = MaterialTheme.typography.titleLarge)
+          TextButton(onClick = { choosingLanguages = false }) { Text(stringResource(R.string.vox_back)) }
+          Text(stringResource(R.string.vox_languages), style = MaterialTheme.typography.titleLarge)
         }
         LanguageFilterField(query) { query = it }
         val visible = remember(rows, query, metadata) {
-          rows.filter { query.trim().lowercase() in it.searchText }.sortedByDescending { metadata[it.language]?.favorite == true }
+          val filter = query.trim().lowercase()
+          rows.filter { filter in it.searchText }.sortedByDescending { metadata[it.language]?.favorite == true }
         }
         if (rows.isEmpty()) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         LazyColumn(Modifier.weight(1f)) {
@@ -287,7 +244,7 @@ internal fun LanguageSetupContent(
             val language = row.language
             val code = language.code
             val checked = code in codes
-            val options = row.options()
+            val options = row.options
             val favorite = metadata[language]?.favorite == true
             val toggle = { selected = if (checked) codes - code else codes + code }
             Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
@@ -297,7 +254,7 @@ internal fun LanguageSetupContent(
               }
               Column(Modifier.weight(1f)) {
                 Text(row.name)
-                if (options.keys.all { "$code:$it" in disabled }) Text(stringResource(R.string.hy_text_only), style = MaterialTheme.typography.bodySmall)
+                if (options.keys.all { "$code:$it" in disabled }) Text(stringResource(R.string.vox_text_only), style = MaterialTheme.typography.bodySmall)
               }
               FavoriteButton(favorite, language) {
                 languageMetadataManager.updateLanguage(language, (metadata[language] ?: LanguageMetadata()).copy(favorite = !favorite))
@@ -316,10 +273,10 @@ internal fun LanguageSetupContent(
             }
           }
         }
-        val extras = remember(catalog, codes, disabled) {
+        val extras = remember(catalog, byCode, codes, disabled) {
           codes.flatMap { code ->
             val row = byCode.getValue(code)
-            catalog.languageExtras(row.language, row.options().keys.filterNot { "$code:$it" in disabled }.toSet())
+            row.downloads(catalog, row.options.keys.filterNotTo(mutableSetOf()) { "$code:$it" in disabled })
           }
         }
         val total by produceState<Long?>(null, catalog, extras) {
@@ -333,16 +290,16 @@ internal fun LanguageSetupContent(
             Text(byCode.getValue(codes[0]).name + "  ⇄  " + byCode.getValue(codes[1]).name)
           }
         }
-        Text(stringResource(R.string.hy_selected, codes.size, total?.let(::bytesLabel) ?: "…"), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.vox_selected, codes.size, total?.let(::bytesLabel) ?: "…"), style = MaterialTheme.typography.bodyMedium)
         Button(
           enabled = codes.size >= 2 && total != null,
           modifier = Modifier.fillMaxWidth(),
           onClick = { transfer(DownloadRequest.Model(MainLanguagePair(codes[0], codes[1]), extras)) },
         ) {
           Text(stringResource(when {
-            codes.size < 2 -> R.string.hy_minimum
-            store.needsImport -> R.string.hy_import
-            else -> R.string.hy_start
+            codes.size < 2 -> R.string.vox_minimum
+            needsImport -> R.string.vox_import
+            else -> R.string.vox_start
           }))
         }
       }

@@ -111,7 +111,7 @@ class SystemTranslationService : TranslationService() {
       callback.accept(emptySet())
       return
     }
-    val installed = LanguageAvailabilityState.of(app.catalogRepository.catalog.value)
+    val installed = app.catalogRepository.catalog.value.availability
     val capabilities =
       installed.sourceLanguages().flatMap { from ->
         installed.targetLanguages().filter { it != from }.map { to -> onDeviceCapability(textSpec(from), textSpec(to)) }
@@ -125,7 +125,7 @@ class SystemTranslationService : TranslationService() {
   }
 
   private fun pairFor(context: TranslationContext): LanguagePair? {
-    val installed = LanguageAvailabilityState.of(app.catalogRepository.catalog.value)
+    val installed = app.catalogRepository.catalog.value.availability
     val from = installed.sourceLanguages().matching(context.sourceSpec.locale) ?: return null
     val to = installed.targetLanguages().matching(context.targetSpec.locale) ?: return null
     return LanguagePair(from, to)

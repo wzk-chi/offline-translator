@@ -37,16 +37,12 @@ thiserror = "2"
 log = "0.4"
 xml5ever = "0.38"
 markup5ever = "0.38"
-# Used for the live-OCR GPU per-frame fast path: a hand-rolled JNI entry
-# (`LivePipelineJni.processFrameGl`) takes the camera's external-OES
-# texture id + a couple of small float arrays and returns a packed
-# tracker-result `jlong`, avoiding uniffi's per-call marshalling
-# overhead on the 30 fps hot path.
+# GPU screen capture and bitmap pixel access.
 jni = { version = "0.21", default-features = false }
 
 [dependencies.translator]
 default-features = false
-path = "hy/upstream/translator"
+path = "vox/upstream/translator"
 features = ["uniffi", "html"]
 
 [target.'cfg(target_os = "android")'.dependencies]

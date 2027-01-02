@@ -164,16 +164,6 @@
     <string name="assistant_ocr_failed">చిత్రంలో టెక్స్ట్‌ను గుర్తించడం విఫలమైంది</string>
     <string name="ocr_models_missing">టెక్స్ట్ గుర్తింపు మోడల్‌లు లేవు. మరమ్మతు చేయడానికి యాప్‌లో భాషల నిర్వహణ తెరవండి.</string>
     <string name="assistant_set_source_live">లైవ్ స్క్రీన్ అనువాదాన్ని వాడటానికి సెట్టింగ్‌లలో డిఫాల్ట్ మూల భాషను సెట్ చేయండి.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">వాయిస్ మోడల్‌లను అప్‌డేట్ చేస్తోంది</string>
-    <string name="migration_accept_convert">అంగీకరించి మార్చు</string>
-    <string name="migration_delete_all">బదులుగా అన్నీ తొలగించు</string>
-    <string name="migration_converting">%2$dలో %1$d మారుస్తోంది</string>
-    <string name="migration_optimizing">మోడల్‌లను ఆప్టిమైజ్ చేస్తోంది</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">కొత్త ఫార్మాట్‌కు మార్చాల్సిన %1$d వాయిస్ మోడల్ మీ దగ్గర ఉంది. దీనికి సుమారు %2$d సెకన్లు పడుతుంది. మీరు %3$.0f MB డిస్క్ స్థలాన్ని ఆదా చేస్తారు.</item>
-        <item quantity="other">కొత్త ఫార్మాట్‌కు మార్చాల్సిన %1$d వాయిస్ మోడల్‌లు మీ దగ్గర ఉన్నాయి. దీనికి సుమారు %2$d సెకన్లు పడుతుంది. మీరు %3$.0f MB డిస్క్ స్థలాన్ని ఆదా చేస్తారు.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">ఫైల్‌ను అనువదిస్తోంది</string>
     <string name="doc_notif_translated">ఫైల్ అనువదించబడింది</string>
@@ -220,8 +210,6 @@
     <string name="howto_docs_body">చిత్రాలను లేదా EPUB, PDF, TXT ఫైళ్లను అనువదించడానికి Documents ట్యాబ్‌ను తెరవండి.</string>
     <string name="howto_dict_title">నిఘంటువులో వెతుకు</string>
     <string name="howto_dict_body">అర్థం చూడటానికి అనువాదంలోని ఏ పదాన్నైనా నొక్కి పట్టుకోండి. డేటా Wiktionary నుంచి తీసుకోబడింది.</string>
-    <string name="howto_alt_title">ప్రత్యామ్నాయ పదాలను ఎంచుకో</string>
-    <string name="howto_alt_body">ప్రత్యామ్నాయాల బటన్‌ను నొక్కి, ఆపై ఏదైనా పదాన్ని మార్చడానికి దాన్ని నొక్కండి. మోడల్ కొన్ని ప్రత్యామ్నాయాలను ఇవ్వవచ్చు; లేకపోతే మీరే ఒక పదాన్ని రాయవచ్చు. దానికి సరిపోయేలా వాక్యంలోని మిగతా భాగం మళ్లీ అనువదించబడుతుంది.</string>
     <string name="howto_voice_title">వాయిస్ లేదా వేగాన్ని మార్చు</string>
     <string name="howto_voice_body">వేరే వాయిస్‌ను ఎంచుకోవడానికి లేదా ప్లేబ్యాక్ వేగాన్ని సర్దుబాటు చేయడానికి ప్లే బటన్‌ను నొక్కి పట్టుకోండి.</string>
     <!-- feature row labels -->
@@ -256,12 +244,6 @@
     <string name="a11y_translation_output">అనువాద ఫలితం</string>
     <string name="a11y_output_textview">అవుట్‌పుట్ టెక్స్ట్</string>
     <string name="a11y_copy_translation">అనువాదాన్ని కాపీ చేయి</string>
-    <string name="a11y_alternatives_mode_on">ప్రత్యామ్నాయాల మోడ్ నుంచి బయటకు రా</string>
-    <string name="a11y_alternatives_mode_off">ప్రత్యామ్నాయాల మోడ్: వేరే అనువాదాలు చూడటానికి ఒక పదాన్ని నొక్కండి</string>
-    <string name="a11y_close_alternatives">ప్రత్యామ్నాయాలను మూసివేయి</string>
-    <string name="alt_custom_entry">మీరే రాయండి…</string>
-    <string name="alt_custom_label">మీ పదం</string>
-    <string name="alt_custom_preview_label">ప్రివ్యూ</string>
     <string name="a11y_dictionary_mode_on">నిఘంటువు మోడ్ నుంచి బయటకు రా</string>
     <string name="a11y_dictionary_mode_off">నిఘంటువు మోడ్: ఒక పదం అర్థం చూడటానికి దాన్ని నొక్కండి</string>
     <string name="a11y_source_document">డాక్యుమెంట్</string>

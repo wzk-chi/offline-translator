@@ -76,9 +76,9 @@ fun TextIssueContent(
       TextIssueKind.NoTranslation -> stringResource(R.string.text_no_translation)
       TextIssueKind.SameLanguage -> stringResource(R.string.text_same_language, issue.to?.localizedName().orEmpty())
       TextIssueKind.MissingImageAssets -> stringResource(
-        R.string.hy_image_install, issue.from?.localizedName().orEmpty(), "%.1f MB".format(issue.downloadBytes / 1e6),
+        R.string.vox_image_install, issue.from?.localizedName().orEmpty(), "%.1f MB".format(issue.downloadBytes / 1e6),
       )
-      TextIssueKind.UnsupportedImage -> stringResource(R.string.hy_image_unsupported, issue.from?.localizedName().orEmpty())
+      TextIssueKind.UnsupportedImage -> stringResource(R.string.vox_image_unsupported, issue.from?.localizedName().orEmpty())
       TextIssueKind.MissingModel -> stringResource(R.string.text_missing_model, issue.missing?.localizedName().orEmpty())
       TextIssueKind.Unsupported -> when {
         issue.from?.let { !languages.canBeSource(it) } == true ->

@@ -160,16 +160,6 @@
     <string name="assistant_ocr_failed">Textigenkänning misslyckades</string>
     <string name="ocr_models_missing">Textigenkänningsmodeller saknas. Öppna Hantera språk i appen för att reparera.</string>
     <string name="assistant_set_source_live">Ange ett standardkällspråk i Inställningar för att använda live-översättning av skärmen.</string>
-    <!-- migration gate -->
-    <string name="migration_updating_speech_models">Uppdaterar talmodeller</string>
-    <string name="migration_accept_convert">Acceptera och konvertera</string>
-    <string name="migration_delete_all">Ta bort alla i stället</string>
-    <string name="migration_converting">Konverterar %1$d av %2$d</string>
-    <string name="migration_optimizing">Optimerar modeller</string>
-    <plurals name="migration_convert_prompt">
-        <item quantity="one">Du har %1$d text-till-tal-modell att konvertera till ett nytt format. Det tar ungefär %2$d sekunder. Du sparar %3$.0f MB diskutrymme.</item>
-        <item quantity="other">Du har %1$d text-till-tal-modeller att konvertera till ett nytt format. Det tar ungefär %2$d sekunder. Du sparar %3$.0f MB diskutrymme.</item>
-    </plurals>
     <!-- document translation notification + progress -->
     <string name="doc_notif_translating">Översätter fil</string>
     <string name="doc_notif_translated">Översatt fil</string>
@@ -216,8 +206,6 @@
     <string name="howto_docs_body">Öppna fliken Dokument för att översätta bilder eller EPUB, PDF och TXT-filer.</string>
     <string name="howto_dict_title">Slå upp i ordbok</string>
     <string name="howto_dict_body">Tryck länge på valfritt ord och tryck sedan på \"Ordbok\" för att se dess definition. Alternativt kan du trycka på ordboksknappen och därefter på ett valfritt ord. Uppgifterna hämtas från Wiktionary.</string>
-    <string name="howto_alt_title">Välj alternativa ord</string>
-    <string name="howto_alt_body">Tryck på alternativknappen och tryck sedan på valfritt ord för att ersätta det. Modellen kan föreslå några alternativ, annars kan du skriva ett eget. Resten av meningen översätts om så att den passar.</string>
     <string name="howto_voice_title">Ändra röst eller hastighet</string>
     <string name="howto_voice_body">Håll in uppspelningsknappen för att välja en annan röst eller justera uppspelningshastigheten.</string>
     <!-- feature row labels -->
@@ -250,12 +238,6 @@
     <string name="a11y_translation_output">Översättningsresultat</string>
     <string name="a11y_output_textview">Utdatatext</string>
     <string name="a11y_copy_translation">Kopiera översättning</string>
-    <string name="a11y_alternatives_mode_on">Avsluta alternativläge</string>
-    <string name="a11y_alternatives_mode_off">Alternativläge: tryck på ett ord för att se andra översättningar</string>
-    <string name="a11y_close_alternatives">Stäng alternativ</string>
-    <string name="alt_custom_entry">Skriv ett eget…</string>
-    <string name="alt_custom_label">Ditt ord</string>
-    <string name="alt_custom_preview_label">Förhandsgranskning</string>
     <string name="a11y_dictionary_mode_on">Avsluta ordboksläge</string>
     <string name="a11y_dictionary_mode_off">Ordboksläge: tryck på ett ord för att slå upp det</string>
     <string name="a11y_source_document">Dokument</string>

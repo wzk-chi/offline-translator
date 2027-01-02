@@ -1,0 +1,34 @@
+<resources>
+    <string name="vox_unsupported">Offline translation requires Android 9 or newer and a 64-bit ARM device and app.</string>
+    <string name="vox_incomplete">Could not save the model. Check free space and retry.</string>
+    <string name="vox_load_failed">Could not load the model. Free some memory and retry.</string>
+    <string name="vox_remove_failed">Could not remove the model.</string>
+    <string name="vox_space">Free another %1$d MB to continue.</string>
+    <string name="vox_removing">Removing model…</string>
+    <string name="vox_verifying">Checking model and testing translation…</string>
+    <string name="vox_paused">Waiting for model installation</string>
+    <string name="vox_resume">Retry</string>
+    <string name="vox_model">Translation model</string>
+    <string name="vox_remove">Remove model</string>
+    <string name="vox_remove_confirm">Removing VoxNexus stops translation until you install it again. Downloaded language files will stay on this device.</string>
+    <string name="vox_download">Download</string>
+    <string name="vox_languages">Choose languages</string>
+    <string name="vox_back">Back</string>
+    <string name="vox_text_only">Text translation only</string>
+    <string name="vox_selected">%1$d languages selected · %2$s to download</string>
+    <string name="vox_minimum">Select at least two languages</string>
+    <string name="vox_start">Get started</string>
+    <string name="vox_image_install">Download %1$s language resources (%2$s) to translate this image.</string>
+    <string name="vox_image_unsupported">Image recognition is unavailable for %1$s.</string>
+    <string name="vox_metered">Use metered data?</string>
+    <string name="vox_data">Language resources may use a lot of data. Consider connecting to Wi-Fi.</string>
+    <string name="vox_later">Wait for Wi-Fi</string>
+    <string name="vox_resource_update">Language resources can be updated.</string>
+    <string name="vox_name">VoxNexus</string>
+    <string name="vox_description">33 languages and scripts including Chinese, English and Indonesian</string>
+    <string name="vox_instructions">Sign in on the model page, accept the terms and download VoxNexus-MT-0.6B-Q4_0.gguf. Return here to import it once.</string>
+    <string name="vox_official">Open official download page</string>
+    <string name="vox_import">Import model</string>
+    <string name="vox_wrong_file">Select the official VoxNexus-MT-0.6B-Q4_0.gguf file.</string>
+    <string name="vox_installing">Installing translation model…</string>
+</resources>
